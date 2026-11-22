@@ -11,6 +11,8 @@
     #etat { margin: 0 0 16px; }
     #resultats { display: flex; flex-wrap: wrap; gap: 16px; }
     figure { margin: 0; text-align: center; font-size: 13px; }
+    .cadre { position: relative; width: 128px; height: 128px; }
+    .cadre canvas { position: absolute; inset: 0; }
     figure img {
       width: 128px; height: 128px; border-radius: 12px; display: block;
       /* damier pour voir la transparence */
@@ -29,9 +31,12 @@
 // pictures/, avec un fond transparent, et l'enregistre dans tetes/ (via outils/serveur.py).
 // Modèle : MediaPipe "selfie multiclass" qui classe chaque pixel :
 // 0 fond, 1 cheveux, 2 peau du corps, 3 peau du visage, 4 vêtements, 5 accessoires.
-import { FilesetResolver, ImageSegmenter } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+// Ensuite, MediaPipe "face landmarker" repère les points du visage sur la tête
+// découpée : position et taille des yeux et de la bouche, couleur de la peau (sert au
+// boss : clignements, rire, lasers).
+import { FilesetResolver, ImageSegmenter, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
-const TAILLE_SORTIE = 256;
+const TAILLE_SORTIE = 512;
 const TAILLE_TRAVAIL = 1024;     // on réduit les grandes photos pour aller plus vite
 const CHEVEUX = 1, VISAGE = 3, ACCESSOIRE = 5;
 
@@ -167,7 +172,43 @@ async function extraire(segmenteur, fichier) {
   ctx.globalCompositeOperation = "destination-in";
   ctx.filter = `blur(${Math.max(0.8, 1.2 * k).toFixed(1)}px)`; // bords adoucis
   ctx.drawImage(alpha, sx, sy, cote, cote, 0, 0, TAILLE_SORTIE, TAILLE_SORTIE);
-  return await sortie.convertToBlob({ type: "image/png" });
+  return { png: await sortie.convertToBlob({ type: "image/png" }), toile: sortie };
+}
+
+// Repère yeux, bouche et couleur de peau sur la tête découpée (coordonnées de 0 à 1
+// dans l'image). Renvoie null si aucun visage n'est trouvé.
+function reperer(reperes, toile) {
+  // le modèle préfère un fond uni : on pose la tête sur du blanc
+  const fond = new OffscreenCanvas(toile.width, toile.height);
+  const c = fond.getContext("2d");
+  c.fillStyle = "#fff"; c.fillRect(0, 0, fond.width, fond.height);
+  c.drawImage(toile, 0, 0);
+  const res = reperes.detect(fond);
+  const p = res.faceLandmarks && res.faceLandmarks[0];
+  if (!p) return null;
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const oeil = (ext, int, haut, bas) => ({
+    x: r3((p[ext].x + p[int].x) / 2), y: r3((p[haut].y + p[bas].y) / 2),
+    l: r3(Math.abs(p[int].x - p[ext].x)), h: r3(Math.max(0.012, Math.abs(p[bas].y - p[haut].y))),
+  });
+  // couleur moyenne de la peau sur les deux joues
+  const px = toile.getContext("2d");
+  let rr = 0, gg = 0, bb = 0, n = 0;
+  for (const k of [50, 280, 205, 425]) {
+    const d = px.getImageData(Math.round(p[k].x * toile.width), Math.round(p[k].y * toile.height), 1, 1).data;
+    if (d[3] > 200) { rr += d[0]; gg += d[1]; bb += d[2]; n++; }
+  }
+  const hex = (v) => Math.round(v / Math.max(1, n)).toString(16).padStart(2, "0");
+  return {
+    yeux: [oeil(33, 133, 159, 145), oeil(263, 362, 386, 374)],
+    bouche: {
+      x: r3((p[61].x + p[291].x) / 2), y: r3((p[13].y + p[14].y) / 2),
+      l: r3(Math.abs(p[291].x - p[61].x)), h: r3(Math.abs(p[17].y - p[0].y)),
+    },
+    // contour du visage (front, menton, joues)
+    haut: r3(p[10].y), bas: r3(p[152].y), gauche: r3(p[234].x), droite: r3(p[454].x),
+    peau: n ? "#" + hex(rr) + hex(gg) + hex(bb) : "#c8a07a",
+  };
 }
 
 async function empreinte(blob) {
@@ -181,6 +222,10 @@ async function lancer() {
     baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite" },
     runningMode: "IMAGE", outputCategoryMask: true, outputConfidenceMasks: false,
   });
+  const reperes = await FaceLandmarker.createFromOptions(vision, {
+    baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" },
+    runningMode: "IMAGE", numFaces: 1,
+  });
 
   const photos = await (await fetch("photos")).json();
   await fetch("tetes/vider", { method: "POST" });
@@ -190,16 +235,27 @@ async function lancer() {
     etat.textContent = `Photo ${i + 1} / ${photos.length} : ${fichier}`;
     const fig = document.createElement("figure");
     try {
-      const png = await extraire(segmenteur, fichier);
+      const { png, toile } = await extraire(segmenteur, fichier);
+      const visage = reperer(reperes, toile);
       let nom = nomFichier(fichier), n = 2;
       while (dejaPris.has(nom)) nom = nomFichier(fichier) + "-" + n++;
       dejaPris.add(nom);
       const r = await fetch("tetes/" + nom + ".png", { method: "POST", body: png });
       if (!r.ok) throw new Error("enregistrement impossible");
-      liste.push({ nom: fichier.replace(/\.[^.]+$/, ""), fichier: nom + ".png", v: await empreinte(png) });
-      fig.innerHTML = `<img alt=""><figcaption></figcaption>`;
+      const entree = { nom: fichier.replace(/\.[^.]+$/, ""), fichier: nom + ".png", v: await empreinte(png) };
+      if (visage) entree.visage = visage;
+      liste.push(entree);
+      fig.innerHTML = `<div class="cadre"><img alt=""><canvas></canvas></div><figcaption></figcaption>`;
       fig.querySelector("img").src = URL.createObjectURL(png);
-      fig.querySelector("figcaption").textContent = nom + ".png";
+      fig.querySelector("figcaption").textContent = nom + ".png" + (visage ? "" : " (visage non repéré)");
+      // aperçu des repères : yeux et bouche entourés en rouge
+      if (visage) {
+        const cv = fig.querySelector("canvas"); cv.width = cv.height = 128;
+        const c = cv.getContext("2d"); c.strokeStyle = "#dc2626"; c.lineWidth = 1.5;
+        for (const z of [...visage.yeux, visage.bouche]) {
+          c.beginPath(); c.ellipse(z.x * 128, z.y * 128, z.l * 64 + 2, z.h * 64 + 2, 0, 0, Math.PI * 2); c.stroke();
+        }
+      }
       window.extraction.ok.push(fichier);
     } catch (e) {
       fig.innerHTML = `<figcaption class="erreur"></figcaption>`;

@@ -88,6 +88,29 @@ html, body {
 #hud-ligne { display: flex; gap: 20px; align-items: baseline; flex-wrap: wrap; }
 #hud-titre { font-weight: 700; font-size: 20px; }
 
+/* Barre de temps avant le prochain boss */
+#barre-boss {
+  position: relative;
+  width: min(420px, 100%);
+  height: 20px;
+  border: 2px solid #1b1b1b;
+  border-radius: 10px;
+  background: #ffffffcc;
+  overflow: hidden;
+}
+#barre-boss[hidden] { display: none; }
+#barre-boss .rempli {
+  position: absolute; inset: 0 auto 0 0;
+  width: 0; background: #f59e0b;
+}
+#barre-boss.combat .rempli { background: #dc2626; }
+#barre-boss .texte {
+  position: relative;
+  display: block; text-align: center;
+  font-size: 13px; font-weight: 700; line-height: 16px;
+}
+#barre-boss.combat .texte { color: #fff; }
+
 /* Scores : un bloc par joueur, avec ses cœurs */
 #scores { display: flex; gap: 10px; flex-wrap: wrap; }
 #scores .score {
