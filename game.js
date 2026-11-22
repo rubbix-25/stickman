@@ -29,6 +29,7 @@ const VITESSE_BALLE = 650;
 const DUREE_BALLE_MS = 1500;
 const RAYON_DRONE = 18;
 const VITESSE_BALLE_DRONE = 220;       // balles des drones violets (lentes : on peut les esquiver)
+const CADENCE_DRONE_S = 1.5;           // un tir de drone violet toutes les 1,5 s
 const DUREE_BALLE_DRONE_S = 6;
 const RAYON_BALLE_DRONE = 6;
 const COULEUR_DRONE = "#dc2626";
@@ -172,7 +173,7 @@ const monde = {
   partie: 0,              // numéro du monde (augmente à chaque étape)
   decalage: 0,            // temps de jeu = performance.now() + decalage
   troncons: new Map(),
-  detruits: new Set(),    // drones abattus
+  detruits: new Map(),    // drones abattus : id -> temps de jeu de la destruction
   coeursPris: new Set(),  // cœurs ramassés
   finDepuis: null,        // depuis quand tout le monde est éliminé
   tousPretsDepuis: null,  // salle d'attente : depuis quand tout le monde est prêt
@@ -234,7 +235,7 @@ function genererTroncon(i) {
   const drones = [];
   if (i >= 2) {
     const de = r();
-    const nd = de < 0.3 ? 1 : de < 0.75 ? 2 : 3;
+    const nd = de < 0.15 ? 1 : de < 0.55 ? 2 : de < 0.9 ? 3 : 4;   // ≈ 2,5 en moyenne
     for (let k = 0; k < nd; k++) {
       drones.push({
         id: i + "-" + k,
@@ -245,8 +246,8 @@ function genererTroncon(i) {
         periode: 3 + r() * 4,
         phase: r() * Math.PI * 2,
         tireur: i >= 3 && r() < 0.33,
-        cadence: 2.2 + r() * 1.0,    // secondes entre deux tirs
-        decalTir: r() * 3,
+        cadence: CADENCE_DRONE_S,    // secondes entre deux tirs
+        decalTir: r() * CADENCE_DRONE_S,
       });
     }
   }
@@ -285,9 +286,11 @@ function posDrone(d, T) {
 
 // Balles d'un drone violet encore en vol au temps T. Elles se déduisent du temps de
 // jeu (le drone tire à intervalles réguliers) : tout le monde voit les mêmes, sans réseau.
-// Le drone ne tire que s'il était visible à l'écran au moment du tir.
+// Le drone ne tire que s'il était visible à l'écran au moment du tir, et pas après
+// sa destruction (mais les balles déjà tirées continuent leur route).
 function tirsDrone(d, T) {
   if (!d.tireur) return [];
+  const mort = monde.detruits.get(d.id);
   const s = T / 1000, balles = [];
   const dernier = Math.floor((s - d.decalTir) / d.cadence);
   for (let k = dernier; k >= 0; k--) {
@@ -295,6 +298,7 @@ function tirsDrone(d, T) {
     const age = s - t0;
     if (age > DUREE_BALLE_DRONE_S) break;
     if (age < 0) continue;
+    if (mort !== undefined && t0 * 1000 > mort) continue;   // tirée après sa destruction : n'existe pas
     const p = posDrone(d, t0 * 1000);
     const cam = cameraA(t0 * 1000);
     if (p.x < cam + 20 || p.x > cam + VUE_L - 20) continue; // hors de l'écran : pas de tir
@@ -405,7 +409,7 @@ function lancerJeu(nom, tete) {
   const autres = new Map();
   let balles = [];      // { proprio, local, x, y, dir, h, couleur, recu }
   let eclats = [];      // petites étincelles quand un drone explose
-  const tirsEncaisses = new Set(); // balles de drones qui m'ont déjà touché (on les cache)
+  const tirsEncaisses = new Set(); // balles de drones arrêtées par le corps d'un joueur (on les cache)
 
   function reinitialiserMoi(spectateur) {
     const cam = cameraA(tMonde());
@@ -504,8 +508,19 @@ function lancerJeu(nom, tete) {
 
     if (m.t === "monde") {
       if (m.s !== monde.graine) return;
-      for (const id of m.detruits || []) monde.detruits.add(String(id));
+      for (const e of m.detruits || []) {
+        // [id, temps de la destruction] (ou juste l'id)
+        const [id, quand] = Array.isArray(e) ? e : [e, 0];
+        if (!monde.detruits.has(String(id))) monde.detruits.set(String(id), +quand || 0);
+      }
       for (const id of m.coeurs || []) monde.coeursPris.add(String(id));
+      for (const cle of m.encaisses || []) tirsEncaisses.add(String(cle));
+      return;
+    }
+
+    if (m.t === "encaisse") {
+      // une balle de drone violet a été arrêtée par le corps d'un autre joueur
+      if (m.s === monde.graine) tirsEncaisses.add(String(m.cle));
       return;
     }
 
@@ -513,7 +528,8 @@ function lancerJeu(nom, tete) {
       if (m.s !== monde.graine) return;
       const id = String(m.drone);
       if (!monde.detruits.has(id)) {
-        monde.detruits.add(id);
+        const quand = typeof m.quand === "number" ? m.quand : tMonde();
+        monde.detruits.set(id, quand);
         const d = trouverDrone(id);
         if (d) exploser(posDrone(d, tMonde()));
       }
@@ -581,8 +597,9 @@ function lancerJeu(nom, tete) {
       const recent = (id) => parseInt(String(id).replace(/^c/, ""), 10) >= premier;
       net.send({
         t: "monde", id: moi.id, s: monde.graine,
-        detruits: [...monde.detruits].filter(recent),
+        detruits: [...monde.detruits].filter(([id]) => recent(id)).map(([id, quand]) => [id, Math.round(quand)]),
         coeurs: [...monde.coeursPris].filter(recent),
+        encaisses: [...tirsEncaisses].filter(recent),
       });
     }
   });
@@ -756,20 +773,19 @@ function lancerJeu(nom, tete) {
         }
       }
 
-      // Touché par une balle de drone violet ? (elles volent vers la gauche, donc
-      // elles viennent des drones situés à notre droite)
-      if (maintenant >= moi.invincibleJusqua && !moi.elimine) {
-        cherche: for (const t of tronconsEntre(moi.x - 200, moi.x + 1500)) {
-          for (const d of t.drones) {
-            if (!d.tireur || monde.detruits.has(d.id)) continue;
-            for (const b of tirsDrone(d, T)) {
-              if (!tirsEncaisses.has(b.cle) && toucheJoueur(b.x, b.y, RAYON_BALLE_DRONE)) {
-                tirsEncaisses.add(b.cle);
-                moi.vies -= 1;
-                moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
-                if (moi.vies <= 0) { moi.vies = 0; moi.elimine = true; }
-                break cherche;
-              }
+      // Balles des drones violets : mon corps les arrête (pour tout le monde), et me
+      // coûte une vie si je ne suis pas invincible. Elles volent vers la gauche, donc
+      // elles viennent des drones situés à ma droite (y compris des drones déjà abattus).
+      for (const t of tronconsEntre(moi.x - 200, moi.x + 1500)) {
+        for (const d of t.drones) {
+          for (const b of tirsDrone(d, T)) {
+            if (tirsEncaisses.has(b.cle) || !toucheJoueur(b.x, b.y, RAYON_BALLE_DRONE)) continue;
+            tirsEncaisses.add(b.cle);
+            net.send({ t: "encaisse", id: moi.id, s: monde.graine, cle: b.cle });
+            if (maintenant >= moi.invincibleJusqua) {
+              moi.vies -= 1;
+              moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
+              if (moi.vies <= 0) { moi.vies = 0; moi.elimine = true; }
             }
           }
         }
@@ -822,10 +838,10 @@ function lancerJeu(nom, tete) {
             if (monde.detruits.has(d.id)) continue;
             const p = posDrone(d, T);
             if ((p.x - b.px) ** 2 + (p.y - b.y) ** 2 < (RAYON_DRONE + 4) ** 2) {
-              monde.detruits.add(d.id);
+              monde.detruits.set(d.id, T);
               moi.score += 1;
               exploser(p);
-              net.send({ t: "drone", id: moi.id, s: monde.graine, drone: d.id });
+              net.send({ t: "drone", id: moi.id, s: monde.graine, drone: d.id, quand: Math.round(T) });
               return false;
             }
           }
@@ -969,11 +985,11 @@ function lancerJeu(nom, tete) {
       dessinerDrone(sx(p.x), sy(p.y), e, maintenant, d.tireur);
     }
 
-    // Balles des drones violets (y compris celles tirées par des drones encore hors écran)
+    // Balles des drones violets (y compris celles des drones abattus depuis)
     ctx.fillStyle = COULEUR_DRONE_TIREUR;
     for (const t of tronconsEntre(cam - 100, cam + VUE_L + VITESSE_BALLE_DRONE * DUREE_BALLE_DRONE_S)) {
       for (const d of t.drones) {
-        if (!d.tireur || monde.detruits.has(d.id)) continue;
+        if (!d.tireur) continue;
         for (const b of tirsDrone(d, T)) {
           if (b.x < cam - 20 || b.x > cam + VUE_L + 20 || tirsEncaisses.has(b.cle)) continue;
           ctx.beginPath();
