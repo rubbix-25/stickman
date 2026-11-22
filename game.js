@@ -686,8 +686,10 @@ function lancerJeu(nom, tete) {
   let avant = performance.now();
 
   function boucle(maintenant) {
-    const dt = Math.min(0.05, (maintenant - avant) / 1000);
-    avant = maintenant;
+    // (le navigateur date parfois la 1re image d'un instant juste AVANT le démarrage :
+    // un temps négatif inverserait la gravité, d'où le Math.max)
+    const dt = Math.max(0, Math.min(0.05, (maintenant - avant) / 1000));
+    avant = Math.max(avant, maintenant);
     const T = tMonde(maintenant);
     const cam = cameraA(T);
 
@@ -710,8 +712,12 @@ function lancerJeu(nom, tete) {
       moi.vy -= GRAVITE * dt;
       moi.y += moi.vy * dt;
       moi.sol = false;
-      if (moi.vy <= 0) {
-        if (moi.y <= 0 && yAvant >= 0 && !trouA(moi.x)) { moi.y = 0; moi.vy = 0; moi.sol = true; }
+      // Sous le niveau du sol, on continue de tomber seulement si le sol est troué ici
+      // (pas de trous en salle d'attente). Sinon on se pose sur le sol, même si on est
+      // passé un tout petit peu en dessous.
+      const dansUnTrou = moi.y <= 0 && monde.phase === "jeu" && !!trouA(moi.x);
+      if (moi.vy <= 0 || moi.y < 0) {
+        if (moi.y <= 0 && !dansUnTrou) { moi.y = 0; moi.vy = 0; moi.sol = true; }
         else if (moi.y > 0) {
           const p = plateformeSous(moi.x, yAvant, moi.y);
           if (p) { moi.y = p.y; moi.vy = 0; moi.sol = true; }
@@ -731,7 +737,7 @@ function lancerJeu(nom, tete) {
       if (moi.y < 0) {
         const h = trouA(xAvant);
         if (h) moi.x = Math.max(h.x + 2, Math.min(h.x + h.w - 2, moi.x));
-        if (moi.y < CHUTE_MORTELLE) { moi.vies = 0; moi.elimine = true; }
+        if (moi.y < CHUTE_MORTELLE && monde.phase === "jeu") { moi.vies = 0; moi.elimine = true; }
       }
 
       // Touché par un drone ?
