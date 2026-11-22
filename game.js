@@ -1411,7 +1411,8 @@ function lancerJeu(nom, tete) {
   const barreRemplie = barreBoss.querySelector(".rempli");
   const barreTexte = barreBoss.querySelector(".texte");
   function majBarreBoss(infos, cam) {
-    if (monde.phase !== "jeu") { barreBoss.hidden = true; return; }
+    // (à l'image exacte où la partie démarre, les infos viennent encore de la salle d'attente)
+    if (monde.phase !== "jeu" || (infos.combat < 0 && infos.cible === undefined)) { barreBoss.hidden = true; return; }
     barreBoss.hidden = false;
     if (infos.combat >= 0) {
       barreBoss.classList.add("combat");
