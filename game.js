@@ -285,6 +285,7 @@ function posDrone(d, T) {
 
 // Balles d'un drone violet encore en vol au temps T. Elles se déduisent du temps de
 // jeu (le drone tire à intervalles réguliers) : tout le monde voit les mêmes, sans réseau.
+// Le drone ne tire que s'il était visible à l'écran au moment du tir.
 function tirsDrone(d, T) {
   if (!d.tireur) return [];
   const s = T / 1000, balles = [];
@@ -295,6 +296,8 @@ function tirsDrone(d, T) {
     if (age > DUREE_BALLE_DRONE_S) break;
     if (age < 0) continue;
     const p = posDrone(d, t0 * 1000);
+    const cam = cameraA(t0 * 1000);
+    if (p.x < cam + 20 || p.x > cam + VUE_L - 20) continue; // hors de l'écran : pas de tir
     balles.push({ cle: d.id + ":" + k, x: p.x - 22 - VITESSE_BALLE_DRONE * age, y: p.y });
   }
   return balles;
@@ -1080,6 +1083,45 @@ function lancerJeu(nom, tete) {
     ctx.fill();
   }
 
+  // Pistolet tenu par la crosse : (x, y) = la main, d = sens (1 droite, -1 gauche).
+  // Dessiné dans un repère local (unités monde), avec le canon vers l'avant.
+  function dessinerPistolet(x, y, d, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(d * s, s);
+    ctx.fillStyle = "#1b1b1b";
+    ctx.strokeStyle = "#1b1b1b";
+    ctx.lineJoin = "round";
+
+    // Crosse inclinée vers l'arrière
+    ctx.beginPath();
+    ctx.moveTo(-2.5, -2); ctx.lineTo(3, -2); ctx.lineTo(1.5, 6.5); ctx.lineTo(-3.5, 6.5);
+    ctx.closePath();
+    ctx.fill();
+    // Culasse
+    ctx.beginPath();
+    ctx.roundRect(-3, -6.5, 15, 4.8, 1.2);
+    ctx.fill();
+    // Canon qui dépasse
+    ctx.fillRect(11.5, -5.6, 3.5, 2.6);
+    // Guidon
+    ctx.fillRect(10, -7.6, 1.4, 1.4);
+    // Pontet autour de la détente
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(3, -1.7);
+    ctx.quadraticCurveTo(3.4, 2.6, 7.2, 1.4);
+    ctx.lineTo(7.2, -1.7);
+    ctx.stroke();
+    // Reflet sur la culasse
+    ctx.strokeStyle = "#6b6b6b";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(-1.5, -5.6); ctx.lineTo(10, -5.6);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function dessinerDrone(x, y, s, maintenant, tireur) {
     const helice = (4 + Math.abs(Math.sin(maintenant / 25)) * 9) * s;
     const couleur = tireur ? COULEUR_DRONE_TIREUR : COULEUR_DRONE;
@@ -1162,15 +1204,7 @@ function lancerJeu(nom, tete) {
     }
     ctx.stroke();
 
-    // Pistolet
-    ctx.lineWidth = Math.max(2.5, 5 * s);
-    ctx.strokeStyle = "#1b1b1b";
-    ctx.beginPath();
-    ctx.moveTo(main.x, main.y);
-    ctx.lineTo(main.x + d * 11 * s, main.y);
-    ctx.moveTo(main.x + d * 1 * s, main.y);
-    ctx.lineTo(main.x + d * 1 * s, main.y + 5 * s);
-    ctx.stroke();
+    dessinerPistolet(main.x, main.y, d, s);
 
     // Tête : la photo choisie si elle est chargée, sinon un rond
     const photo = imageTete(j.tete);
