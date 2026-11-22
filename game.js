@@ -49,7 +49,8 @@ const BOSS_PREMIERE_ATTAQUE_S = 6;
 const BOSS_INTERVALLE_S = 15;          // une attaque toutes les 15 s
 const BOSS_ALERTE_S = 1.6;             // clignement / rire puis points rouges, avant le laser
 const BOSS_LASER_S = 4;
-const LASER_EPAISSEUR = 28;            // à peu près la largeur d'un joueur
+const LASER_EPAISSEUR = 56;            // épaisseur dessinée du laser
+const LASER_TOUCHE = LASER_EPAISSEUR * 0.85; // zone qui fait mal (le halo du bord ne blesse pas)
 const BOSS_HAUTEUR_BOUCHE = 40;        // la bouche est à hauteur des joueurs restés au sol
 // Visage par défaut (tête dessinée) si la photo n'est pas disponible
 const VISAGE_DEFAUT = {
@@ -932,7 +933,7 @@ function lancerJeu(nom, tete) {
         const sources = attaque.type === "yeux" ? boss.yeux : [boss.laserBouche];
         const haut = moi.baisse ? HAUTEUR_ACCROUPI : HAUTEUR_DEBOUT;
         const touche = sources.some(s => moi.x < s.x &&
-          moi.y < s.y + LASER_EPAISSEUR / 2 && moi.y + haut > s.y - LASER_EPAISSEUR / 2);
+          moi.y < s.y + LASER_TOUCHE / 2 && moi.y + haut > s.y - LASER_TOUCHE / 2);
         if (touche) {
           lasersEncaisses.add(attaque.id);
           moi.vies -= 1;
