@@ -48,7 +48,9 @@ const BOSS_ARRIVEE_MS = 1500;          // il glisse depuis la droite
 const BOSS_PREMIERE_ATTAQUE_S = 6;
 const BOSS_INTERVALLE_S = 15;          // une attaque toutes les 15 s
 const BOSS_ALERTE_S = 1.6;             // clignement / rire puis points rouges, avant le laser
-const BOSS_LASER_S = 4;
+const BOSS_LASER_S = 5;
+const BOSS_LASER_VIES_MAX = 2;         // vies qu'un laser peut retirer au maximum (avec 2 s
+                                       // d'invincibilité entre deux : rester dedans = 2 vies)
 const LASER_EPAISSEUR = 56;            // épaisseur dessinée du laser
 const LASER_TOUCHE = LASER_EPAISSEUR * 0.85; // zone qui fait mal (le halo du bord ne blesse pas)
 const BOSS_HAUTEUR_BOUCHE = 40;        // la bouche est à hauteur des joueurs restés au sol
@@ -531,7 +533,7 @@ function lancerJeu(nom, tete) {
   let balles = [];      // { proprio, local, x, y, dir, h, couleur, recu }
   let eclats = [];      // petites étincelles quand un drone explose
   const tirsEncaisses = new Set(); // balles de drones arrêtées par le corps d'un joueur (on les cache)
-  const lasersEncaisses = new Set(); // lasers du boss qui m'ont déjà touché (une vie max par laser)
+  const lasersEncaisses = new Map(); // laser du boss -> nombre de vies qu'il m'a déjà retirées
   const sonsLaser = new Set();       // lasers dont on a déjà joué le son
 
   function reinitialiserMoi(spectateur) {
@@ -928,14 +930,16 @@ function lancerJeu(nom, tete) {
         if (moi.y < CHUTE_MORTELLE && monde.phase === "jeu") { moi.vies = 0; moi.elimine = true; }
       }
 
-      // Touché par un laser du boss ? (une vie au maximum par laser)
-      if (attaque && attaque.laser && !lasersEncaisses.has(attaque.id) && maintenant >= moi.invincibleJusqua) {
+      // Touché par un laser du boss ? (2 vies au maximum par laser, avec l'invincibilité
+      // habituelle entre deux)
+      const dejaPris = attaque ? lasersEncaisses.get(attaque.id) || 0 : 0;
+      if (attaque && attaque.laser && dejaPris < BOSS_LASER_VIES_MAX && maintenant >= moi.invincibleJusqua) {
         const sources = attaque.type === "yeux" ? boss.yeux : [boss.laserBouche];
         const haut = moi.baisse ? HAUTEUR_ACCROUPI : HAUTEUR_DEBOUT;
         const touche = sources.some(s => moi.x < s.x &&
           moi.y < s.y + LASER_TOUCHE / 2 && moi.y + haut > s.y - LASER_TOUCHE / 2);
         if (touche) {
-          lasersEncaisses.add(attaque.id);
+          lasersEncaisses.set(attaque.id, dejaPris + 1);
           moi.vies -= 1;
           moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
           if (moi.vies <= 0) { moi.vies = 0; moi.elimine = true; }
