@@ -28,6 +28,12 @@ const CADENCE_TIR_MS = 2000;    // un tir toutes les 2 s
 const VITESSE_BALLE = 650;
 const DUREE_BALLE_MS = 1500;
 const RAYON_DRONE = 18;
+const VITESSE_BALLE_DRONE = 220;       // balles des drones violets (lentes : on peut les esquiver)
+const DUREE_BALLE_DRONE_S = 6;
+const RAYON_BALLE_DRONE = 6;
+const COULEUR_DRONE = "#dc2626";
+const COULEUR_DRONE_TIREUR = "#7c3aed";
+const CHUTE_MORTELLE = -(50 + 110);    // éliminé une fois sorti par le bas de l'écran
 const DUREE_CLASSEMENT_MS = 10000;     // classement affiché avant le retour en salle d'attente
 const COMPTE_A_REBOURS_MS = 3000;      // tout le monde prêt -> la partie démarre 3 s après (Échap annule)
 
@@ -223,19 +229,24 @@ function genererTroncon(i) {
     if (!gene) plateformes.push({ x, y, w });
   }
 
-  // Drones : à partir du 3e tronçon (on laisse le temps de démarrer)
+  // Drones : à partir du 3e tronçon (on laisse le temps de démarrer), 1 à 3 par tronçon.
+  // Certains (violets) tirent vers la gauche, à partir du 4e tronçon.
   const drones = [];
   if (i >= 2) {
-    const nd = r() < 0.5 ? 1 : 2;
+    const de = r();
+    const nd = de < 0.3 ? 1 : de < 0.75 ? 2 : 3;
     for (let k = 0; k < nd; k++) {
       drones.push({
         id: i + "-" + k,
         x: debut + 80 + r() * (TRONCON - 160),
         y: 160 + r() * 300,
         type: Math.floor(r() * 3),   // 0 : sur place, 1 : cercles, 2 : haut-bas
-        amp: 40 + r() * 60,
+        amp: 50 + r() * 70,
         periode: 3 + r() * 4,
         phase: r() * Math.PI * 2,
+        tireur: i >= 3 && r() < 0.33,
+        cadence: 2.2 + r() * 1.0,    // secondes entre deux tirs
+        decalTir: r() * 3,
       });
     }
   }
@@ -267,9 +278,26 @@ function trouA(x) {
 
 function posDrone(d, T) {
   const s = T / 1000, w = 2 * Math.PI / d.periode;
-  if (d.type === 0) return { x: d.x, y: d.y + Math.sin(s * 2 + d.phase) * 8 };
+  if (d.type === 0) return { x: d.x, y: d.y + Math.sin(s * 2 + d.phase) * 10 };
   if (d.type === 1) return { x: d.x + Math.cos(s * w + d.phase) * d.amp, y: d.y + Math.sin(s * w + d.phase) * d.amp * 0.8 };
-  return { x: d.x, y: d.y + Math.sin(s * w + d.phase) * d.amp };
+  return { x: d.x, y: Math.max(70, d.y + Math.sin(s * w + d.phase) * d.amp) };
+}
+
+// Balles d'un drone violet encore en vol au temps T. Elles se déduisent du temps de
+// jeu (le drone tire à intervalles réguliers) : tout le monde voit les mêmes, sans réseau.
+function tirsDrone(d, T) {
+  if (!d.tireur) return [];
+  const s = T / 1000, balles = [];
+  const dernier = Math.floor((s - d.decalTir) / d.cadence);
+  for (let k = dernier; k >= 0; k--) {
+    const t0 = k * d.cadence + d.decalTir;
+    const age = s - t0;
+    if (age > DUREE_BALLE_DRONE_S) break;
+    if (age < 0) continue;
+    const p = posDrone(d, t0 * 1000);
+    balles.push({ cle: d.id + ":" + k, x: p.x - 22 - VITESSE_BALLE_DRONE * age, y: p.y });
+  }
+  return balles;
 }
 
 // Tronçons qui touchent la zone [x0, x1]
@@ -287,10 +315,10 @@ function trouverDrone(id) {
 // Où sera un joueur au temps t, d'après un message s (sa position + sa vitesse) ?
 function predire(s, t) {
   const dt = Math.max(0, Math.min(t - s.h, PREDICTION_MAX_MS)) / 1000;
-  return {
-    x: s.x + s.vx * dt,
-    y: s.sol ? s.y : Math.max(0, s.y + s.vy * dt - GRAVITE / 2 * dt * dt),
-  };
+  const x = s.x + s.vx * dt;
+  let y = s.sol ? s.y : s.y + s.vy * dt - GRAVITE / 2 * dt * dt;
+  if (y < 0 && s.y >= 0 && !trouA(x)) y = 0;   // le sol arrête, sauf au-dessus d'un trou
+  return { x, y };
 }
 
 // Place le joueur j là où il était il y a "tampon" millisecondes : on suit la
@@ -319,7 +347,8 @@ function interpoler(j, maintenant) {
     const k = (tAffiche - a.h) / (b.h - a.h);
     const pb = predire(a, b.h);
     p.x += (b.x - pb.x) * k;
-    p.y = Math.max(0, p.y + (b.y - pb.y) * k);
+    p.y += (b.y - pb.y) * k;
+    if (p.y < 0 && a.y >= 0 && b.y >= 0) p.y = 0;
   }
   j.x = p.x; j.y = p.y;
   j.dir = a.dir; j.marche = a.marche; j.baisse = a.baisse;
@@ -373,6 +402,7 @@ function lancerJeu(nom, tete) {
   const autres = new Map();
   let balles = [];      // { proprio, local, x, y, dir, h, couleur, recu }
   let eclats = [];      // petites étincelles quand un drone explose
+  const tirsEncaisses = new Set(); // balles de drones qui m'ont déjà touché (on les cache)
 
   function reinitialiserMoi(spectateur) {
     const cam = cameraA(tMonde());
@@ -402,6 +432,7 @@ function lancerJeu(nom, tete) {
     monde.tousPretsDepuis = null;
     classement = null;
     balles = []; eclats = [];
+    tirsEncaisses.clear();
     reinitialiserMoi(!participant);
   }
 
@@ -692,12 +723,12 @@ function lancerJeu(nom, tete) {
       moi.x = Math.max(cam + BORD, Math.min(cam + VUE_L - BORD, moi.x + moi.vx * dt));
       moi.phase = moi.marche && moi.sol ? moi.phase + dt * (moi.baisse ? 6 : 10) : 0;
 
-      // Dans un trou : on ne peut plus en ressortir par le côté, et on est éliminé
-      // tout de suite (même invincible)
+      // Dans un trou : on ne peut plus en ressortir par le côté, on tombe jusqu'à
+      // sortir par le bas de l'écran, et on est éliminé (même invincible)
       if (moi.y < 0) {
         const h = trouA(xAvant);
         if (h) moi.x = Math.max(h.x + 2, Math.min(h.x + h.w - 2, moi.x));
-        if (moi.y < -30) { moi.vies = 0; moi.elimine = true; }
+        if (moi.y < CHUTE_MORTELLE) { moi.vies = 0; moi.elimine = true; }
       }
 
       // Touché par un drone ?
@@ -712,6 +743,25 @@ function lancerJeu(nom, tete) {
             moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
             if (moi.vies <= 0) { moi.vies = 0; moi.elimine = true; }
             break;
+          }
+        }
+      }
+
+      // Touché par une balle de drone violet ? (elles volent vers la gauche, donc
+      // elles viennent des drones situés à notre droite)
+      if (maintenant >= moi.invincibleJusqua && !moi.elimine) {
+        cherche: for (const t of tronconsEntre(moi.x - 200, moi.x + 1500)) {
+          for (const d of t.drones) {
+            if (!d.tireur || monde.detruits.has(d.id)) continue;
+            for (const b of tirsDrone(d, T)) {
+              if (!tirsEncaisses.has(b.cle) && toucheJoueur(b.x, b.y, RAYON_BALLE_DRONE)) {
+                tirsEncaisses.add(b.cle);
+                moi.vies -= 1;
+                moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
+                if (moi.vies <= 0) { moi.vies = 0; moi.elimine = true; }
+                break cherche;
+              }
+            }
           }
         }
       }
@@ -872,8 +922,6 @@ function lancerJeu(nom, tete) {
 
     // Sol, interrompu par les trous (avec un fond sombre dans le trou)
     const trous = visibles.flatMap(t => t.trous).sort((a, b) => a.x - b.x);
-    ctx.fillStyle = "#1b1b1b";
-    for (const h of trous) ctx.fillRect(sx(h.x), sy(0), h.w * e, SOL_MARGE * e);
     ctx.lineWidth = Math.max(3, 6 * e);
     ctx.lineCap = "butt";
     ctx.beginPath();
@@ -909,7 +957,21 @@ function lancerJeu(nom, tete) {
     for (const t of visibles) for (const d of t.drones) {
       if (monde.detruits.has(d.id)) continue;
       const p = posDrone(d, T);
-      dessinerDrone(sx(p.x), sy(p.y), e, maintenant);
+      dessinerDrone(sx(p.x), sy(p.y), e, maintenant, d.tireur);
+    }
+
+    // Balles des drones violets (y compris celles tirées par des drones encore hors écran)
+    ctx.fillStyle = COULEUR_DRONE_TIREUR;
+    for (const t of tronconsEntre(cam - 100, cam + VUE_L + VITESSE_BALLE_DRONE * DUREE_BALLE_DRONE_S)) {
+      for (const d of t.drones) {
+        if (!d.tireur || monde.detruits.has(d.id)) continue;
+        for (const b of tirsDrone(d, T)) {
+          if (b.x < cam - 20 || b.x > cam + VUE_L + 20 || tirsEncaisses.has(b.cle)) continue;
+          ctx.beginPath();
+          ctx.arc(sx(b.x), sy(b.y), Math.max(3, RAYON_BALLE_DRONE * e), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
     // Balles
@@ -1018,10 +1080,18 @@ function lancerJeu(nom, tete) {
     ctx.fill();
   }
 
-  function dessinerDrone(x, y, s, maintenant) {
+  function dessinerDrone(x, y, s, maintenant, tireur) {
     const helice = (4 + Math.abs(Math.sin(maintenant / 25)) * 9) * s;
-    ctx.strokeStyle = "#dc2626";
-    ctx.fillStyle = "#dc2626";
+    const couleur = tireur ? COULEUR_DRONE_TIREUR : COULEUR_DRONE;
+    ctx.strokeStyle = couleur;
+    ctx.fillStyle = couleur;
+    if (tireur) {
+      // petit canon pointé vers la gauche
+      ctx.lineWidth = Math.max(2, 4 * s);
+      ctx.beginPath();
+      ctx.moveTo(x - 4 * s, y + 3 * s); ctx.lineTo(x - 16 * s, y + 3 * s);
+      ctx.stroke();
+    }
     ctx.lineWidth = Math.max(1.5, 3 * s);
     ctx.lineCap = "round";
     ctx.beginPath();
