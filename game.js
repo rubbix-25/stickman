@@ -1,3 +1,20 @@
+// ---------- Appli installée sur l'écran d'accueil ----------
+// Ouverte depuis son icône, l'appli démarre à une adresse fixe, sans les paramètres du
+// lien (salle, titre, code des photos). On retient donc le dernier lien ouvert sur ce
+// téléphone, et on le réutilise quand le jeu est lancé depuis l'icône.
+const EN_APPLI = !!((window.matchMedia && matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches) ||
+  navigator.standalone === true);
+(function memoriserLien() {
+  try {
+    const p = new URLSearchParams(location.search);
+    if (p.get("salle")) localStorage.setItem("stickman-lien", location.search);
+    else if (EN_APPLI) {
+      const lien = localStorage.getItem("stickman-lien");
+      if (lien) history.replaceState(null, "", location.pathname + lien);
+    }
+  } catch (e) {}
+})();
+
 // ---------- Paramètres du lien ----------
 // Exemple : index.html?salle=soiree42&titre=La%20Grande%20Bataille
 const params = new URLSearchParams(location.search);
@@ -93,8 +110,43 @@ document.getElementById("mode").textContent = modeReseau() === "supabase"
 //   et retour au mode normal dès qu'on utilise le clavier.
 // Tout l'affichage mobile dépend de la classe "mode-tactile" : sur PC, rien ne change.
 const POINTEUR_DOIGT = !!(window.matchMedia && matchMedia("(pointer: coarse)").matches);
-function majModeTactile(actif) { document.body.classList.toggle("mode-tactile", actif); }
+function majModeTactile(actif) {
+  document.body.classList.toggle("mode-tactile", actif);
+  if (actif) preparerAppli();
+}
 function enModeTactile() { return document.body.classList.contains("mode-tactile"); }
+
+// Sur écran tactile seulement : on déclare l'appli (fichier manifest.json) et son petit
+// service worker, pour que le téléphone propose « Ajouter à l'écran d'accueil ».
+let appliPreparee = false;
+function preparerAppli() {
+  if (appliPreparee) return;
+  appliPreparee = true;
+  const lien = document.createElement("link");
+  lien.rel = "manifest"; lien.href = "manifest.json";
+  document.head.appendChild(lien);
+  const couleur = document.createElement("meta");
+  couleur.name = "theme-color"; couleur.content = "#f4f1ea";
+  document.head.appendChild(couleur);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+// Plein écran (Android ; l'iPhone ne le permet pas aux pages web). Il doit partir d'un
+// appui du joueur : on le demande quand il touche « Rejoindre », ou le bouton ⛶.
+const PLEIN_ECRAN_POSSIBLE = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+function estEnPleinEcran() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function pleinEcran() {
+  if (!PLEIN_ECRAN_POSSIBLE || EN_APPLI || estEnPleinEcran()) return;
+  const el = document.documentElement;
+  let demande = null;
+  try {
+    demande = el.requestFullscreen ? el.requestFullscreen({ navigationUI: "hide" }) : el.webkitRequestFullscreen();
+  } catch (e) { return; }
+  // une fois en plein écran, on bloque l'écran en paysage (si le téléphone le permet)
+  Promise.resolve(demande)
+    .then(() => { if (screen.orientation && screen.orientation.lock) return screen.orientation.lock("landscape"); })
+    .catch(() => {});
+}
 majModeTactile(POINTEUR_DOIGT);
 window.addEventListener("touchstart", () => majModeTactile(true), { passive: true });
 window.addEventListener("keydown", () => { if (!POINTEUR_DOIGT) majModeTactile(false); });
@@ -205,6 +257,7 @@ document.getElementById("form-rejoindre").addEventListener("submit", (e) => {
   const nom = champNom.value.trim().slice(0, 16);
   if (!nom) return;
   try { localStorage.setItem("stickman-nom", nom); } catch (e) {}
+  if (enModeTactile()) pleinEcran();   // téléphone : on passe en plein écran (si possible)
   lancerJeu(nom, maTete);
 });
 
@@ -822,9 +875,14 @@ function lancerJeu(nom, tete) {
     e.preventDefault();
     if (monde.phase === "attente" && !moi.spectateur) moi.pret = !moi.pret;
   });
+  // Bouton ⛶ : seulement si le téléphone permet le plein écran et qu'on n'y est pas déjà
+  const boutonPleinEcran = document.getElementById("bouton-plein-ecran");
+  boutonPleinEcran.addEventListener("click", (e) => { e.preventDefault(); pleinEcran(); });
+
   // Le bouton « Je suis prêt » n'apparaît qu'en salle d'attente ; le bouton de tir
   // pâlit pendant la recharge.
   function majBoutonsTactiles(maintenant) {
+    boutonPleinEcran.hidden = !PLEIN_ECRAN_POSSIBLE || EN_APPLI || estEnPleinEcran();
     const enSalle = monde.phase === "attente" && !moi.spectateur;
     boutonPret.hidden = !enSalle;
     if (enSalle) {
@@ -1618,7 +1676,7 @@ function lancerJeu(nom, tete) {
     const pied = sy(j.y);
     const enLair = j.y > 0.5 && !(j.historique ? j.historique[j.historique.length - 1]?.sol : j.sol);
     const d = j.dir < 0 ? -1 : 1;
-    const teteR = 10 * s;
+    const teteR = 12 * s;       // rayon de la tête (la photo fait 3,4 fois ce rayon)
     const balance = j.phase ? Math.sin(j.phase) * 0.6 : (enLair ? 0.2 : 0.3);
 
     ctx.strokeStyle = j.couleur;
