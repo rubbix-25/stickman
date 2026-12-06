@@ -7,16 +7,9 @@
   <!-- Demande aux moteurs de recherche (Google...) de ne pas référencer le jeu -->
   <meta name="robots" content="noindex, nofollow">
   <title>Stickman</title>
-  <!-- Ajout à l'écran d'accueil (iPhone). Sur Android, le fichier manifest.json est
-       ajouté par game.js, seulement sur écran tactile. Rien de tout ça ne change le PC. -->
-  <link rel="apple-touch-icon" href="icones/icone-apple-180.png">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Stickman">
   <!-- ?v=... : numéro de version, augmenté à chaque mise en ligne pour que les
        navigateurs rechargent les fichiers au lieu d'utiliser une ancienne copie -->
-  <link rel="stylesheet" href="style.css?v=2026112215">
+  <link rel="stylesheet" href="style.css?v=2026112216">
 </head>
 <body>
   <!-- Lobby -->
@@ -57,7 +50,7 @@
         <button type="button" data-touche="arrowright" aria-label="Droite">▶</button>
       </div>
       <div class="groupe droite">
-        <button type="button" data-touche="arrowdown" aria-label="S'accroupir">▼</button>
+        <button type="button" data-action="accroupi" aria-label="S'accroupir (appuyer encore pour se relever)">▼</button>
         <button type="button" data-touche="arrowup" aria-label="Sauter">▲</button>
         <button type="button" data-action="tir" class="tir" aria-label="Tirer">✹</button>
       </div>
@@ -71,8 +64,8 @@
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.min.js"></script>
-  <script src="config.js?v=2026112215"></script>
-  <script src="net.js?v=2026112215"></script>
-  <script src="game.js?v=2026112215"></script>
+  <script src="config.js?v=2026112216"></script>
+  <script src="net.js?v=2026112216"></script>
+  <script src="game.js?v=2026112216"></script>
 </body>
 </html>

@@ -1,19 +1,12 @@
-// ---------- Appli installée sur l'écran d'accueil ----------
-// Ouverte depuis son icône, l'appli démarre à une adresse fixe, sans les paramètres du
-// lien (salle, titre, code des photos). On retient donc le dernier lien ouvert sur ce
-// téléphone, et on le réutilise quand le jeu est lancé depuis l'icône.
-const EN_APPLI = !!((window.matchMedia && matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches) ||
-  navigator.standalone === true);
-(function memoriserLien() {
-  try {
-    const p = new URLSearchParams(location.search);
-    if (p.get("salle")) localStorage.setItem("stickman-lien", location.search);
-    else if (EN_APPLI) {
-      const lien = localStorage.getItem("stickman-lien");
-      if (lien) history.replaceState(null, "", location.pathname + lien);
-    }
-  } catch (e) {}
-})();
+// ---------- Nettoyage ----------
+// Une ancienne version installait un "service worker" (pour l'installation sur l'écran
+// d'accueil, abandonnée) : on le désinstalle sur les téléphones qui l'avaient reçu.
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.getRegistrations()
+    .then((liste) => liste.forEach((r) => r.unregister()))
+    .catch(() => {});
+}
+try { localStorage.removeItem("stickman-lien"); } catch (e) {}
 
 // ---------- Paramètres du lien ----------
 // Exemple : index.html?salle=soiree42&titre=La%20Grande%20Bataille
@@ -110,33 +103,15 @@ document.getElementById("mode").textContent = modeReseau() === "supabase"
 //   et retour au mode normal dès qu'on utilise le clavier.
 // Tout l'affichage mobile dépend de la classe "mode-tactile" : sur PC, rien ne change.
 const POINTEUR_DOIGT = !!(window.matchMedia && matchMedia("(pointer: coarse)").matches);
-function majModeTactile(actif) {
-  document.body.classList.toggle("mode-tactile", actif);
-  if (actif) preparerAppli();
-}
+function majModeTactile(actif) { document.body.classList.toggle("mode-tactile", actif); }
 function enModeTactile() { return document.body.classList.contains("mode-tactile"); }
-
-// Sur écran tactile seulement : on déclare l'appli (fichier manifest.json) et son petit
-// service worker, pour que le téléphone propose « Ajouter à l'écran d'accueil ».
-let appliPreparee = false;
-function preparerAppli() {
-  if (appliPreparee) return;
-  appliPreparee = true;
-  const lien = document.createElement("link");
-  lien.rel = "manifest"; lien.href = "manifest.json";
-  document.head.appendChild(lien);
-  const couleur = document.createElement("meta");
-  couleur.name = "theme-color"; couleur.content = "#f4f1ea";
-  document.head.appendChild(couleur);
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-}
 
 // Plein écran (Android ; l'iPhone ne le permet pas aux pages web). Il doit partir d'un
 // appui du joueur : on le demande quand il touche « Rejoindre », ou le bouton ⛶.
 const PLEIN_ECRAN_POSSIBLE = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 function estEnPleinEcran() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
 function pleinEcran() {
-  if (!PLEIN_ECRAN_POSSIBLE || EN_APPLI || estEnPleinEcran()) return;
+  if (!PLEIN_ECRAN_POSSIBLE || estEnPleinEcran()) return;
   const el = document.documentElement;
   let demande = null;
   try {
@@ -600,6 +575,7 @@ function lancerJeu(nom, tete) {
   let eclats = [];      // petites étincelles quand un drone explose
   const tirsEncaisses = new Set(); // balles de drones arrêtées par le corps d'un joueur (on les cache)
   const lasersEncaisses = new Map(); // laser du boss -> nombre de vies qu'il m'a déjà retirées
+  let accroupiVerrouille = false;    // téléphone : ▼ met en mode accroupi jusqu'au prochain appui (ou un saut)
   const sonsLaser = new Set();       // lasers dont on a déjà joué le son
 
   function reinitialiserMoi(spectateur) {
@@ -610,6 +586,7 @@ function lancerJeu(nom, tete) {
     moi.spectateur = spectateur;
     moi.elimine = spectateur;   // un spectateur regarde, comme un joueur éliminé
     moi.pret = false;
+    accroupiVerrouille = false;
     moi.invincibleJusqua = monde.phase === "jeu" ? performance.now() + INVINCIBLE_MS : 0;
     moi.prochainTir = 0;
   }
@@ -870,6 +847,13 @@ function lancerJeu(nom, tete) {
   }
   const boutonTir = zoneTactile.querySelector("[data-action=tir]");
   boutonTir.addEventListener("pointerdown", (e) => { e.preventDefault(); tirer(); });
+  // ▼ : un appui pour s'accroupir, un autre pour se relever (sauter relève aussi).
+  // Le pouce droit est ainsi libre pour tirer pendant qu'on est accroupi.
+  const boutonAccroupi = zoneTactile.querySelector("[data-action=accroupi]");
+  boutonAccroupi.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (!moi.elimine) accroupiVerrouille = !accroupiVerrouille;
+  });
   const boutonPret = document.getElementById("bouton-pret");
   boutonPret.addEventListener("pointerdown", (e) => {
     e.preventDefault();
@@ -882,7 +866,7 @@ function lancerJeu(nom, tete) {
   // Le bouton « Je suis prêt » n'apparaît qu'en salle d'attente ; le bouton de tir
   // pâlit pendant la recharge.
   function majBoutonsTactiles(maintenant) {
-    boutonPleinEcran.hidden = !PLEIN_ECRAN_POSSIBLE || EN_APPLI || estEnPleinEcran();
+    boutonPleinEcran.hidden = !PLEIN_ECRAN_POSSIBLE || estEnPleinEcran();
     const enSalle = monde.phase === "attente" && !moi.spectateur;
     boutonPret.hidden = !enSalle;
     if (enSalle) {
@@ -890,6 +874,7 @@ function lancerJeu(nom, tete) {
       boutonPret.classList.toggle("pret", moi.pret);
     }
     boutonTir.classList.toggle("recharge", maintenant < moi.prochainTir);
+    boutonAccroupi.classList.toggle("actif", accroupiVerrouille);
   }
 
   // --- Tir ---
@@ -994,7 +979,8 @@ function lancerJeu(nom, tete) {
       if (touches.has("arrowleft") || touches.has("q") || touches.has("a")) sens -= 1;
       if (touches.has("arrowright") || touches.has("d")) sens += 1;
       const haut = touches.has("arrowup") || touches.has("z") || touches.has("w");
-      const bas = touches.has("arrowdown") || touches.has("s");
+      if (haut && accroupiVerrouille) accroupiVerrouille = false;   // sauter fait se relever
+      const bas = touches.has("arrowdown") || touches.has("s") || accroupiVerrouille;
 
       // S'accroupir (au sol ou sur une plateforme : on ne passe pas au travers)
       moi.baisse = bas && moi.sol;

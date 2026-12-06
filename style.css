@@ -220,9 +220,14 @@ body.mode-tactile #tactile #bouton-plein-ecran {
 }
 body.mode-tactile #tactile #bouton-plein-ecran[hidden] { display: none; }
 
-/* Appli installée sur iPhone : on évite l'encoche et les coins arrondis */
+/* Téléphones à encoche : le HUD évite l'encoche et les coins arrondis */
 body.mode-tactile #hud {
   left: max(10px, env(safe-area-inset-left));
   right: max(10px, env(safe-area-inset-right));
   top: max(6px, env(safe-area-inset-top));
+}
+
+/* ▼ allumé tant que le mode accroupi est verrouillé */
+body.mode-tactile #tactile button.actif {
+  background: #1b1b1bd9; color: #fff; border-color: #1b1b1b;
 }
