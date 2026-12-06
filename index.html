@@ -2,13 +2,14 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- (sur téléphone : pas de zoom par double appui ou pincement pendant la partie) -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <!-- Demande aux moteurs de recherche (Google...) de ne pas référencer le jeu -->
   <meta name="robots" content="noindex, nofollow">
   <title>Stickman</title>
   <!-- ?v=... : numéro de version, augmenté à chaque mise en ligne pour que les
        navigateurs rechargent les fichiers au lieu d'utiliser une ancienne copie -->
-  <link rel="stylesheet" href="style.css?v=2026112213">
+  <link rel="stylesheet" href="style.css?v=2026112214">
 </head>
 <body>
   <!-- Lobby -->
@@ -33,7 +34,7 @@
       <div id="hud-ligne">
         <span id="hud-titre"></span>
         <span id="hud-joueurs"></span>
-        <span class="petit">← → bouger · ↑ sauter · ↓ s'accroupir · Espace tirer</span>
+        <span class="petit aide-clavier">← → bouger · ↑ sauter · ↓ s'accroupir · Espace tirer</span>
       </div>
       <div id="barre-boss" hidden>
         <div class="rempli"></div>
@@ -41,11 +42,29 @@
       </div>
       <div id="scores"></div>
     </div>
+
+    <!-- Commandes tactiles : affichées uniquement sur écran tactile (jamais sur PC) -->
+    <div id="tactile" aria-hidden="true">
+      <div class="groupe gauche">
+        <button type="button" data-touche="arrowleft" aria-label="Gauche">◀</button>
+        <button type="button" data-touche="arrowright" aria-label="Droite">▶</button>
+      </div>
+      <div class="groupe droite">
+        <button type="button" data-touche="arrowdown" aria-label="S'accroupir">▼</button>
+        <button type="button" data-touche="arrowup" aria-label="Sauter">▲</button>
+        <button type="button" data-action="tir" class="tir" aria-label="Tirer">✹</button>
+      </div>
+      <button type="button" id="bouton-pret" hidden>Je suis prêt</button>
+    </div>
+    <div id="tourne">
+      <div class="telephone">📱</div>
+      <p>Tourne ton téléphone<br>pour jouer en paysage</p>
+    </div>
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.min.js"></script>
-  <script src="config.js?v=2026112213"></script>
-  <script src="net.js?v=2026112213"></script>
-  <script src="game.js?v=2026112213"></script>
+  <script src="config.js?v=2026112214"></script>
+  <script src="net.js?v=2026112214"></script>
+  <script src="game.js?v=2026112214"></script>
 </body>
 </html>

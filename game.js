@@ -86,6 +86,19 @@ document.getElementById("mode").textContent = modeReseau() === "supabase"
   ? "Salle « " + SALLE + " »"
   : "Mode local : ouvre plusieurs onglets pour tester";
 
+// ---------- Écran tactile (téléphone, tablette) ----------
+// On ne cherche pas "PC ou téléphone" mais "piloté au doigt ou à la souris" :
+// - le pointeur principal est un doigt -> mode tactile dès le départ ;
+// - sinon (PC), mode tactile seulement si on touche l'écran (PC portable tactile),
+//   et retour au mode normal dès qu'on utilise le clavier.
+// Tout l'affichage mobile dépend de la classe "mode-tactile" : sur PC, rien ne change.
+const POINTEUR_DOIGT = !!(window.matchMedia && matchMedia("(pointer: coarse)").matches);
+function majModeTactile(actif) { document.body.classList.toggle("mode-tactile", actif); }
+function enModeTactile() { return document.body.classList.contains("mode-tactile"); }
+majModeTactile(POINTEUR_DOIGT);
+window.addEventListener("touchstart", () => majModeTactile(true), { passive: true });
+window.addEventListener("keydown", () => { if (!POINTEUR_DOIGT) majModeTactile(false); });
+
 const champNom = document.getElementById("nom");
 try { champNom.value = localStorage.getItem("stickman-nom") || ""; } catch (e) {}
 champNom.focus();
@@ -786,6 +799,41 @@ function lancerJeu(nom, tete) {
   window.addEventListener("keyup", (e) => touches.delete(e.key.toLowerCase()));
   window.addEventListener("blur", () => { touches.clear(); moi.marche = false; moi.baisse = false; moi.vx = 0; });
 
+  // --- Commandes tactiles (téléphone) ---
+  // Chaque bouton fait comme la touche du clavier correspondante, tant qu'on le
+  // garde appuyé (plusieurs doigts à la fois : avancer + sauter, par exemple).
+  const zoneTactile = document.getElementById("tactile");
+  zoneTactile.addEventListener("contextmenu", (e) => e.preventDefault());
+  for (const b of zoneTactile.querySelectorAll("[data-touche]")) {
+    const touche = b.dataset.touche;
+    const relacher = () => { touches.delete(touche); b.classList.remove("appuye"); };
+    b.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      try { b.setPointerCapture(e.pointerId); } catch (err) {}
+      touches.add(touche);
+      b.classList.add("appuye");
+    });
+    for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, relacher);
+  }
+  const boutonTir = zoneTactile.querySelector("[data-action=tir]");
+  boutonTir.addEventListener("pointerdown", (e) => { e.preventDefault(); tirer(); });
+  const boutonPret = document.getElementById("bouton-pret");
+  boutonPret.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (monde.phase === "attente" && !moi.spectateur) moi.pret = !moi.pret;
+  });
+  // Le bouton « Je suis prêt » n'apparaît qu'en salle d'attente ; le bouton de tir
+  // pâlit pendant la recharge.
+  function majBoutonsTactiles(maintenant) {
+    const enSalle = monde.phase === "attente" && !moi.spectateur;
+    boutonPret.hidden = !enSalle;
+    if (enSalle) {
+      boutonPret.textContent = moi.pret ? "Prêt ✓ (toucher pour annuler)" : "Je suis prêt";
+      boutonPret.classList.toggle("pret", moi.pret);
+    }
+    boutonTir.classList.toggle("recharge", maintenant < moi.prochainTir);
+  }
+
   // --- Tir ---
   function tirer() {
     const maintenant = performance.now();
@@ -819,7 +867,8 @@ function lancerJeu(nom, tete) {
 
   // --- Taille du canvas (net sur les écrans haute densité) ---
   function redimensionner() {
-    const dpr = window.devicePixelRatio || 1;
+    // (sur téléphone, on plafonne la finesse à x2 : au-delà, c'est plus lent sans être plus beau)
+    const dpr = enModeTactile() ? Math.min(2, window.devicePixelRatio || 1) : (window.devicePixelRatio || 1);
     canvas.width = Math.round(canvas.clientWidth * dpr);
     canvas.height = Math.round(canvas.clientHeight * dpr);
   }
@@ -1090,6 +1139,7 @@ function lancerJeu(nom, tete) {
 
     dessiner(maintenant, T, cam, infos, boss, attaque);
     majBarreBoss(infos, cam);
+    majBoutonsTactiles(maintenant);
     requestAnimationFrame(boucle);
   }
 
@@ -1247,11 +1297,16 @@ function lancerJeu(nom, tete) {
       if (monde.tousPretsDepuis !== null) {
         const reste = Math.max(1, Math.ceil((COMPTE_A_REBOURS_MS - (maintenant - monde.tousPretsDepuis)) / 1000));
         texte("La partie commence dans " + reste + "…", 130, 40);
-        texte("Échap pour annuler", 175, 18, 600, "#555");
+        texte(enModeTactile() ? "Touche le bouton pour annuler" : "Échap pour annuler", 175, 18, 600, "#555");
       } else {
         texte("Salle d'attente", 120, 34);
-        texte(moi.pret ? "Tu es prêt ! On attend les autres… (Échap pour annuler)"
-                       : "Appuie sur Entrée quand tu es prêt · Échap pour annuler", 160, 20, 600);
+        if (enModeTactile()) {
+          texte(moi.pret ? "Tu es prêt ! On attend les autres…"
+                         : "Touche « Je suis prêt » en bas quand tu es prêt", 160, 20, 600);
+        } else {
+          texte(moi.pret ? "Tu es prêt ! On attend les autres… (Échap pour annuler)"
+                         : "Appuie sur Entrée quand tu es prêt · Échap pour annuler", 160, 20, 600);
+        }
         texte(prets + " / " + tous.length + " prêt" + (tous.length > 1 ? "s" : ""), 192, 18, 600, "#555");
       }
     } else if (classement) {
