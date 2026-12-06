@@ -61,7 +61,7 @@ html, body {
 #grille-tetes button {
   width: 64px; height: 64px; padding: 4px;
   border: 2px solid transparent; border-radius: 12px;
-  background: #fff; cursor: pointer;
+  background: #fff; cursor: pointer; overflow: hidden;
   display: flex; align-items: center; justify-content: center;
 }
 #grille-tetes button:hover { border-color: #999; }

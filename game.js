@@ -45,6 +45,7 @@ const RAYON_BALLE_DRONE = 6;
 const COULEUR_DRONE = "#dc2626";
 const COULEUR_DRONE_TIREUR = "#7c3aed";
 const CHUTE_MORTELLE = -(50 + 110);    // éliminé une fois sorti par le bas de l'écran
+const LARGEUR_VISAGE = 1.9;            // largeur d'un visage (photo), en rayons de tête
 
 // Boss : le premier arrive quand le 4e tronçon entre à l'écran, puis 10 tronçons après
 // chaque victoire. L'écran continue de défiler pendant le combat (le boss reste collé à droite).
@@ -221,6 +222,14 @@ function afficherChoixTetes() {
     const img = document.createElement("img");
     img.alt = "";
     img.src = BASE_TETES + encodeURIComponent(fichier) + "?v=" + encodeURIComponent(infos.v);
+    // Même échelle de visage pour toutes les vignettes (comme en jeu), visage centré
+    const v = infos.visage;
+    if (v) {
+      const cx = (v.gauche + v.droite) / 2, cy = (v.haut + v.bas) / 2;
+      const k = 0.6 / Math.max(0.2, v.droite - v.gauche);
+      img.style.transformOrigin = (cx * 100).toFixed(1) + "% " + (cy * 100).toFixed(1) + "%";
+      img.style.transform = "translate(" + ((0.5 - cx) * 100).toFixed(1) + "%, " + ((0.5 - cy) * 100).toFixed(1) + "%) scale(" + k.toFixed(3) + ")";
+    }
     ajouter(fichier, infos.nom, img);
   }
   document.getElementById("choix-tete").hidden = false;
@@ -1662,7 +1671,7 @@ function lancerJeu(nom, tete) {
     const pied = sy(j.y);
     const enLair = j.y > 0.5 && !(j.historique ? j.historique[j.historique.length - 1]?.sol : j.sol);
     const d = j.dir < 0 ? -1 : 1;
-    const teteR = 12 * s;       // rayon de la tête (la photo fait 3,4 fois ce rayon)
+    const teteR = 24 * s;       // rayon de la tête (la photo fait 3,4 fois ce rayon)
     const balance = j.phase ? Math.sin(j.phase) * 0.6 : (enLair ? 0.2 : 0.3);
 
     ctx.strokeStyle = j.couleur;
@@ -1676,12 +1685,13 @@ function lancerJeu(nom, tete) {
       // Accroupi très bas : plié en deux, la tête presque au niveau des pieds
       const hanche = { x: x - d * 6 * s, y: pied - 16 * s };
       const epaule = { x: x + d * 8 * s, y: pied - 24 * s };
-      teteX = x + d * 20 * s; teteY = pied - 14 * s;
+      // (la tête, posée devant les épaules, touche presque le sol)
+      teteX = x + d * (6 * s + teteR); teteY = pied - teteR - 2 * s;
       const pas = Math.sin(j.phase) * 4 * s;
       ctx.moveTo(hanche.x, hanche.y); ctx.lineTo(x + d * 4 * s, pied - 8 * s); ctx.lineTo(x + d * (2 * s) + pas, pied);
       ctx.moveTo(hanche.x, hanche.y); ctx.lineTo(x - d * 12 * s, pied - 7 * s); ctx.lineTo(x - d * 10 * s - pas, pied);
       ctx.moveTo(hanche.x, hanche.y); ctx.lineTo(epaule.x, epaule.y);
-      main = { x: x + d * 24 * s, y: pied - 6 * s };
+      main = { x: teteX + d * (teteR + 4 * s), y: pied - 6 * s };   // le pistolet dépasse devant la tête
       ctx.moveTo(epaule.x, epaule.y); ctx.lineTo(main.x, main.y);
     } else {
       const hanche = pied - 34 * s;
@@ -1708,18 +1718,29 @@ function lancerJeu(nom, tete) {
     const photo = imageTete(j.tete);
     let hautTete = teteY - teteR;
     if (photo) {
-      const taille = teteR * 3.4;
+      // Toutes les photos sont mises à la même échelle de VISAGE (largeur d'une joue à
+      // l'autre, repérée à l'extraction) et centrées sur le visage : yeux et nez ont à peu
+      // près la même taille d'un joueur à l'autre, quel que soit le cadrage de la photo.
+      const v = (tetesDispo.get(j.tete) || {}).visage;
+      let taille, cx = 0.5, cy = 0.62;
+      if (v) {
+        taille = (LARGEUR_VISAGE * teteR) / Math.max(0.2, v.droite - v.gauche);
+        cx = (v.gauche + v.droite) / 2;
+        cy = (v.haut + v.bas) / 2;
+      } else taille = teteR * 3.4;   // (photo sans repères : ancien réglage)
       ctx.save();
-      ctx.translate(teteX, teteY - taille * 0.12);
+      ctx.translate(teteX, teteY);
       if (d < 0) ctx.scale(-1, 1);
-      ctx.drawImage(photo, -taille / 2, -taille / 2, taille, taille);
+      ctx.drawImage(photo, -cx * taille, -cy * taille, taille, taille);
       ctx.restore();
-      hautTete = teteY - taille * 0.12 - taille / 2;
+      hautTete = teteY - cy * taille;
     } else {
       ctx.strokeStyle = j.couleur;
       ctx.lineWidth = Math.max(2, 3.5 * s);
       ctx.beginPath();
       ctx.arc(teteX, teteY, teteR, 0, Math.PI * 2);
+      ctx.fillStyle = "#f4f1ea";   // rempli de la couleur du fond : cache le bras qui passe derrière
+      ctx.fill();
       ctx.stroke();
     }
 
