@@ -22,6 +22,10 @@ NOM_VALIDE = re.compile(r"^[a-z0-9_-]{1,60}\.webp$|^liste\.json$")
 
 
 class Gestionnaire(SimpleHTTPRequestHandler):
+    # Connexions gardées ouvertes : en les fermant après chaque fichier (HTTP/1.0),
+    # Windows coupait parfois la fin des gros fichiers
+    protocol_version = "HTTP/1.1"
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=RACINE, **kwargs)
 
