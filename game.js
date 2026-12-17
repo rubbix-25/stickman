@@ -47,30 +47,6 @@ const COULEUR_DRONE_TIREUR = "#7c3aed";
 const CHUTE_MORTELLE = -(50 + 110);    // éliminé une fois sorti par le bas de l'écran
 const LARGEUR_VISAGE = 1.9;            // largeur d'un visage (photo), en rayons de tête
 
-// Boss : le premier arrive quand le 4e tronçon entre à l'écran, puis 10 tronçons après
-// chaque victoire. L'écran continue de défiler pendant le combat (le boss reste collé à droite).
-const BOSS_PREMIER_TRONCON = 4;
-const TRONCONS_ENTRE_BOSS = 10;
-const BOSS_TETE = "20261002_195501.png";  // photo utilisée pour le boss (si le lien a le code)
-const BOSS_TAILLE = 600;               // quasiment toute la hauteur de l'écran
-const BOSS_VIES = 10;                  // nombre de tirs pour le battre
-const BOSS_OUVERTURE = 0.11;           // ouverture max de la mâchoire (fraction de la taille)
-const BOSS_ARRIVEE_MS = 1500;          // il glisse depuis la droite
-const BOSS_PREMIERE_ATTAQUE_S = 6;
-const BOSS_INTERVALLE_S = 15;          // une attaque toutes les 15 s
-const BOSS_ALERTE_S = 1.6;             // clignement / rire puis points rouges, avant le laser
-const BOSS_LASER_S = 5;
-const BOSS_LASER_VIES_MAX = 2;         // vies qu'un laser peut retirer au maximum (avec 2 s
-                                       // d'invincibilité entre deux : rester dedans = 2 vies)
-const LASER_EPAISSEUR = 56;            // épaisseur dessinée du laser
-const LASER_TOUCHE = LASER_EPAISSEUR * 0.85; // zone qui fait mal (le halo du bord ne blesse pas)
-const BOSS_HAUTEUR_BOUCHE = 40;        // la bouche est à hauteur des joueurs restés au sol
-// Visage par défaut (tête dessinée) si la photo n'est pas disponible
-const VISAGE_DEFAUT = {
-  yeux: [{ x: 0.38, y: 0.42, l: 0.12, h: 0.05 }, { x: 0.62, y: 0.42, l: 0.12, h: 0.05 }],
-  bouche: { x: 0.5, y: 0.72, l: 0.26, h: 0.06 },
-  haut: 0.14, bas: 0.9, gauche: 0.16, droite: 0.84, peau: "#e2b48a",
-};
 const DUREE_CLASSEMENT_MS = 10000;     // classement affiché avant le retour en salle d'attente
 const COMPTE_A_REBOURS_MS = 3000;      // tout le monde prêt -> la partie démarre 3 s après (Échap annule)
 
@@ -153,14 +129,15 @@ const BASE_TETES = EN_LOCAL
   : CLE_TETES
     ? (window.CONFIG.SUPABASE_URL || "") + "/storage/v1/object/public/tetes/" + CLE_TETES + "/"
     : "";
-const tetesDispo = new Map();   // fichier -> { nom, v }
+const tetesDispo = new Map();   // têtes proposées aux joueurs : fichier -> { nom, v, visage }
+const photosBoss = new Map();   // expressions des boss : fichier -> { v, visage }
 const imagesTetes = new Map();  // fichier -> Image
 let maTete = "";
 try { maTete = localStorage.getItem("stickman-tete") || ""; } catch (e) {}
 
 // Renvoie l'image d'une tête si elle est connue et chargée, sinon null
 function imageTete(fichier) {
-  const infos = fichier && tetesDispo.get(fichier);
+  const infos = fichier && (tetesDispo.get(fichier) || photosBoss.get(fichier));
   if (!infos) return null;
   let img = imagesTetes.get(fichier);
   if (!img) {
@@ -185,12 +162,16 @@ async function chargerTetes() {
   try {
     const r = await fetch(BASE_TETES + "liste.json?t=" + Date.now(), { cache: "no-store" });
     if (!r.ok) return;
-    const { tetes } = await r.json();
+    const { tetes, boss } = await r.json();
+    const nomValide = (f) => /^[a-z0-9_-]{1,60}\.(webp|png)$/.test(f);
     for (const t of tetes) {
-      if (/^[a-z0-9_-]{1,60}\.png$/.test(t.fichier)) {
-        tetesDispo.set(t.fichier, { nom: String(t.nom), v: String(t.v), visage: visageValide(t.visage) });
-      }
+      if (nomValide(t.fichier)) tetesDispo.set(t.fichier, { nom: String(t.nom), v: String(t.v), visage: visageValide(t.visage) });
     }
+    chargerEquipeBoss(boss, (im) => {
+      const visage = nomValide(im.fichier) ? visageValide(im.visage) : null;
+      if (visage) photosBoss.set(im.fichier, { v: String(im.v), visage });
+      return visage;
+    });
   } catch (e) { return; }
   if (!tetesDispo.has(maTete)) maTete = "";
   afficherChoixTetes();
@@ -226,7 +207,7 @@ function afficherChoixTetes() {
     const v = infos.visage;
     if (v) {
       const cx = (v.gauche + v.droite) / 2, cy = (v.haut + v.bas) / 2;
-      const k = 0.6 / Math.max(0.2, v.droite - v.gauche);
+      const k = 0.5 / Math.max(0.2, v.droite - v.gauche);
       img.style.transformOrigin = (cx * 100).toFixed(1) + "% " + (cy * 100).toFixed(1) + "%";
       img.style.transform = "translate(" + ((0.5 - cx) * 100).toFixed(1) + "%, " + ((0.5 - cy) * 100).toFixed(1) + "%) scale(" + k.toFixed(3) + ")";
     }
@@ -269,58 +250,6 @@ const monde = {
 
 function tMonde(maintenant = performance.now()) { return maintenant + monde.decalage; }
 function cameraA(T) { return monde.phase === "attente" ? 0 : Math.max(0, T / 1000 * DEFILEMENT); }
-
-// Où en est-on des boss au temps de jeu T ? Le boss n° 0 arrive quand le 4e tronçon
-// entre à l'écran ; le n° k+1 arrive 10 tronçons de défilement après la victoire sur
-// le n° k. La fin d'un combat dépend des joueurs : elle est connue par le message
-// "boss vaincu" (monde.morts).
-function infosBoss(T) {
-  const cam = cameraA(T);
-  if (monde.phase !== "jeu") return { cam, combat: -1 };
-  let depuis = 0;   // moment de référence pour la barre de temps (début ou dernière victoire)
-  let debut = ((BOSS_PREMIER_TRONCON - 1) * TRONCON - VUE_L) / DEFILEMENT * 1000;
-  for (let k = 0; ; k++) {
-    if (T < debut) return { cam, combat: -1, prochain: k, depuis, arrivee: debut };
-    const fin = monde.morts.get(k);
-    if (fin === undefined || T < fin) return { cam, combat: k, debut };
-    depuis = fin;
-    debut = fin + TRONCONS_ENTRE_BOSS * TRONCON / DEFILEMENT * 1000;
-  }
-}
-
-// Attaque en cours du boss : toutes les 15 s, yeux OU bouche (tiré au sort, pareil pour tous)
-function attaqueBoss(k, debut, T) {
-  const t = (T - debut) / 1000 - BOSS_PREMIERE_ATTAQUE_S;
-  if (t < 0) return null;
-  const j = Math.floor(t / BOSS_INTERVALLE_S);
-  const dans = t - j * BOSS_INTERVALLE_S;
-  if (dans > BOSS_ALERTE_S + BOSS_LASER_S) return null;
-  const type = hachage(monde.graine, k, j, 99) % 2 === 0 ? "yeux" : "bouche";
-  return { id: k + ":" + j, type, t: dans, laser: dans >= BOSS_ALERTE_S };
-}
-
-// Position du boss dans le monde (collé au bord droit de l'écran)
-function geoBoss(infos, T) {
-  const v = (tetesDispo.get(BOSS_TETE) || {}).visage || VISAGE_DEFAUT;
-  const S = BOSS_TAILLE;
-  const arrivee = Math.min(1, (T - infos.debut) / BOSS_ARRIVEE_MS);
-  const x0 = infos.cam + VUE_L - S * v.droite + (1 - arrivee) * S;  // bord gauche de l'image
-  // La ligne de la bouche est placée pour que, mâchoire grande ouverte, le milieu de la
-  // bouche (d'où sort le laser) soit à hauteur des joueurs restés au sol.
-  const ouvertureMax = BOSS_OUVERTURE * S;
-  const yHaut = BOSS_HAUTEUR_BOUCHE + ouvertureMax / 2 + v.bouche.y * S; // haut de l'image
-  const monde_ = (px, py) => ({ x: x0 + px * S, y: yHaut - py * S });
-  return {
-    v, S, x0, yHaut, arrivee, ouvertureMax,
-    yeux: v.yeux.map(e => ({ ...monde_(e.x, e.y), l: e.l * S, h: e.h * S })),
-    bouche: { ...monde_(v.bouche.x, v.bouche.y), l: v.bouche.l * S, h: v.bouche.h * S },
-    laserBouche: { x: x0 + v.bouche.x * S, y: BOSS_HAUTEUR_BOUCHE },
-    // ovale du visage (pour les tirs des joueurs)
-    cx: x0 + (v.gauche + v.droite) / 2 * S, cy: yHaut - (v.haut + v.bas) / 2 * S,
-    rx: (v.droite - v.gauche) / 2 * S, ry: (v.bas - v.haut) / 2 * S * 1.1,
-    gauche: x0 + v.gauche * S,
-  };
-}
 
 // Salle d'attente : une pièce fixe, quelques plateformes pour s'entraîner, pas de drones
 const PLATEFORMES_SALLE = [
@@ -445,8 +374,8 @@ function tirsDrone(d, T) {
     const p = posDrone(d, t0 * 1000);
     const cam = cameraA(t0 * 1000);
     if (p.x < cam + 20 || p.x > cam + VUE_L - 20) continue; // hors de l'écran : pas de tir
-    const ib = infosBoss(t0 * 1000);                         // caché derrière le boss : pas de tir
-    if (ib.combat >= 0 && p.x > geoBoss(ib, t0 * 1000).gauche) continue;
+    const ib = infosBoss(t0 * 1000);                         // caché derrière une tête géante : pas de tir
+    if (ib.combat >= 0 && p.x > cam + VUE_L - 260 && planBoss(ib.combat).type === "A") continue;
     balles.push({ cle: d.id + ":" + k, x: p.x - 22 - VITESSE_BALLE_DRONE * age, y: p.y });
   }
   return balles;
@@ -522,7 +451,17 @@ function sonTir(volume) {
   o.stop(t + 0.15);
 }
 
-// Gros son de laser (4 s) : grondement grave qui vibre + souffle
+// Petit son qui glisse d'une note à une autre (ondes, boules de feu)
+function glissando(type, f0, f1, duree, volume) {
+  if (!audio) return;
+  const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + duree);
+  g.gain.setValueAtTime(volume, t); g.gain.exponentialRampToValueAtTime(0.0001, t + duree);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + duree);
+}
+
+// Gros son de laser (5 s) : grondement grave qui vibre + souffle
 function sonLaser(duree) {
   if (!audio) return;
   const t = audio.currentTime;
@@ -586,9 +525,11 @@ function lancerJeu(nom, tete) {
   let balles = [];      // { proprio, local, x, y, dir, h, couleur, recu }
   let eclats = [];      // petites étincelles quand un drone explose
   const tirsEncaisses = new Set(); // balles de drones arrêtées par le corps d'un joueur (on les cache)
-  const lasersEncaisses = new Map(); // laser du boss -> nombre de vies qu'il m'a déjà retirées
+  const coupsRecus = new Map();      // coup de boss (laser, onde...) -> vies qu'il m'a déjà retirées
   let accroupiVerrouille = false;    // téléphone : ▼ met en mode accroupi jusqu'au prochain appui (ou un saut)
-  const sonsLaser = new Set();       // lasers dont on a déjà joué le son
+  const sonsJoues = new Set();       // attaques de boss dont on a déjà joué le son
+  let violettes = [];                // ondes violettes récentes (plateformes effacées)
+  prechargerBoss();
 
   function reinitialiserMoi(spectateur) {
     const cam = cameraA(tMonde());
@@ -617,7 +558,7 @@ function lancerJeu(nom, tete) {
     monde.coeursPris.clear();
     monde.morts.clear();
     monde.degats.clear();
-    lasersEncaisses.clear();
+    coupsRecus.clear();
     monde.finDepuis = null;
     monde.tousPretsDepuis = null;
     classement = null;
@@ -912,9 +853,9 @@ function lancerJeu(nom, tete) {
 
   // Le boss n° k est vaincu (au temps de jeu "quand") : il explose et l'écran repart
   function bossVaincu(k, quand, parMoi) {
+    const b = etatBoss(quand);
     monde.morts.set(k, quand);
-    const g = geoBoss({ cam: cameraA(quand), debut: -1e9 }, quand);
-    for (let n = 0; n < 6; n++) {
+    for (const g of b && b.k === k ? b.tetes : []) for (let n = 0; n < 6; n++) {
       exploser({ x: g.cx + (Math.random() - 0.5) * g.rx, y: g.cy + (Math.random() - 0.5) * g.ry }, 20, 2);
     }
     if (parMoi) net.send({ t: "bossMort", id: moi.id, s: monde.graine, k, quand: Math.round(quand) });
@@ -953,7 +894,7 @@ function lancerJeu(nom, tete) {
   function plateformeSous(x, yAvant, yApres) {
     for (const t of tronconsEntre(x - 200, x + 200)) {
       for (const p of t.plateformes) {
-        if (x >= p.x - 4 && x <= p.x + p.w + 4 && yAvant >= p.y - 0.5 && yApres <= p.y) return p;
+        if (x >= p.x - 4 && x <= p.x + p.w + 4 && yAvant >= p.y - 0.5 && yApres <= p.y && !plateformeEffacee(p, violettes)) return p;
       }
     }
     return null;
@@ -964,6 +905,21 @@ function lancerJeu(nom, tete) {
     const px = Math.max(moi.x - 12, Math.min(cx, moi.x + 12));
     const py = Math.max(moi.y, Math.min(cy, moi.y + haut));
     return (cx - px) ** 2 + (cy - py) ** 2 < r * r;
+  }
+
+  // Je perds une vie (sauf pendant l'invincibilité qui suit un coup)
+  function perdreVie(maintenant) {
+    if (maintenant < moi.invincibleJusqua || moi.elimine) return false;
+    moi.vies -= 1;
+    moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
+    if (moi.vies <= 0) { moi.vies = 0; moi.elimine = true; }
+    return true;
+  }
+  // Mon corps arrête une balle de drone ou une boule de feu, pour tout le monde
+  function arreterTir(cle, maintenant) {
+    tirsEncaisses.add(cle);
+    net.send({ t: "encaisse", id: moi.id, s: monde.graine, cle });
+    perdreVie(maintenant);
   }
 
   // --- Boucle ---
@@ -977,13 +933,9 @@ function lancerJeu(nom, tete) {
     const T = tMonde(maintenant);
     const infos = infosBoss(T);
     const cam = infos.cam;
-    const combat = infos.combat >= 0;          // combat de boss en cours
-    const boss = combat ? geoBoss(infos, T) : null;
-    const attaque = combat ? attaqueBoss(infos.combat, infos.debut, T) : null;
-    if (attaque && attaque.laser && !sonsLaser.has(attaque.id)) {
-      sonsLaser.add(attaque.id);
-      sonLaser(Math.max(0.5, BOSS_ALERTE_S + BOSS_LASER_S - attaque.t));
-    }
+    const boss = etatBoss(T, infos);
+    violettes = ondesViolettes(T);
+    sonsBoss(boss, violettes, sonsJoues);
 
     if (!moi.elimine) {
       // Commandes
@@ -1022,9 +974,7 @@ function lancerJeu(nom, tete) {
       if (sens) moi.dir = sens;
       moi.vx = sens * (moi.baisse ? VITESSE_ACCROUPI : VITESSE);
       const xAvant = moi.x;
-      // pendant un combat, on ne peut pas aller derrière le boss
-      const limiteDroite = boss ? Math.min(cam + VUE_L - BORD, boss.gauche - 10) : cam + VUE_L - BORD;
-      moi.x = Math.max(cam + BORD, Math.min(limiteDroite, moi.x + moi.vx * dt));
+      moi.x = Math.max(cam + BORD, Math.min(cam + VUE_L - BORD, moi.x + moi.vx * dt));
       moi.phase = moi.marche && moi.sol ? moi.phase + dt * (moi.baisse ? 6 : 10) : 0;
 
       // Dans un trou : on ne peut plus en ressortir par le côté, on tombe jusqu'à
@@ -1035,35 +985,24 @@ function lancerJeu(nom, tete) {
         if (moi.y < CHUTE_MORTELLE && monde.phase === "jeu") { moi.vies = 0; moi.elimine = true; }
       }
 
-      // Touché par un laser du boss ? (2 vies au maximum par laser, avec l'invincibilité
-      // habituelle entre deux)
-      const dejaPris = attaque ? lasersEncaisses.get(attaque.id) || 0 : 0;
-      if (attaque && attaque.laser && dejaPris < BOSS_LASER_VIES_MAX && maintenant >= moi.invincibleJusqua) {
-        const sources = attaque.type === "yeux" ? boss.yeux : [boss.laserBouche];
-        const haut = moi.baisse ? HAUTEUR_ACCROUPI : HAUTEUR_DEBOUT;
-        const touche = sources.some(s => moi.x < s.x &&
-          moi.y < s.y + LASER_TOUCHE / 2 && moi.y + haut > s.y - LASER_TOUCHE / 2);
-        if (touche) {
-          lasersEncaisses.set(attaque.id, dejaPris + 1);
-          moi.vies -= 1;
-          moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
-          if (moi.vies <= 0) { moi.vies = 0; moi.elimine = true; }
+      // Touché par le boss : sa tête, un laser, une onde, une boule de feu
+      if (boss) {
+        const j = { x0: moi.x - 12, x1: moi.x + 12, y0: moi.y, y1: moi.y + (moi.baisse ? HAUTEUR_ACCROUPI : HAUTEUR_DEBOUT) };
+        for (const c of coupsBoss(boss, j)) {
+          if (c.boule) { if (!tirsEncaisses.has(c.cle)) arreterTir(c.cle, maintenant); continue; }
+          const deja = coupsRecus.get(c.cle) || 0;
+          if (deja < c.max && perdreVie(maintenant)) coupsRecus.set(c.cle, deja + 1);
         }
       }
 
       // Touché par un drone ?
       if (maintenant >= moi.invincibleJusqua) {
         for (const t of tronconsEntre(moi.x - 300, moi.x + 300)) {
-          const d = t.drones.find(d => !monde.detruits.has(d.id) && (() => {
+          if (t.drones.some(d => {
+            if (monde.detruits.has(d.id)) return false;
             const p = posDrone(d, T);
             return toucheJoueur(p.x, p.y, RAYON_DRONE);
-          })());
-          if (d) {
-            moi.vies -= 1;
-            moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
-            if (moi.vies <= 0) { moi.vies = 0; moi.elimine = true; }
-            break;
-          }
+          }) && perdreVie(maintenant)) break;
         }
       }
 
@@ -1074,13 +1013,7 @@ function lancerJeu(nom, tete) {
         for (const d of t.drones) {
           for (const b of tirsDrone(d, T)) {
             if (tirsEncaisses.has(b.cle) || !toucheJoueur(b.x, b.y, RAYON_BALLE_DRONE)) continue;
-            tirsEncaisses.add(b.cle);
-            net.send({ t: "encaisse", id: moi.id, s: monde.graine, cle: b.cle });
-            if (maintenant >= moi.invincibleJusqua) {
-              moi.vies -= 1;
-              moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
-              if (moi.vies <= 0) { moi.vies = 0; moi.elimine = true; }
-            }
+            arreterTir(b.cle, maintenant);
           }
         }
       }
@@ -1126,10 +1059,9 @@ function lancerJeu(nom, tete) {
       b.age = age;
       b.px = b.x + b.dir * VITESSE_BALLE * Math.max(0, age) / 1000;
       // Une balle qui atteint le visage du boss s'y arrête (pour mes balles : -1 vie au boss)
-      if (boss && boss.arrivee >= 1 && age >= 0 &&
-          ((b.px - boss.cx) / boss.rx) ** 2 + ((b.y - boss.cy) / boss.ry) ** 2 < 1) {
-        if (b.local && !monde.morts.has(infos.combat)) {
-          const k = infos.combat;
+      if (boss && age >= 0 && toucheBoss(boss, b.px, b.y)) {
+        const k = boss.k;
+        if (b.local && !monde.morts.has(k)) {
           monde.degats.set(k, (monde.degats.get(k) || 0) + 1);
           moi.score += 1;
           exploser({ x: b.px, y: b.y }, 5, 0.6);
@@ -1193,8 +1125,8 @@ function lancerJeu(nom, tete) {
       } else { monde.finDepuis = null; classement = null; }
     }
 
-    dessiner(maintenant, T, cam, infos, boss, attaque);
-    majBarreBoss(infos, cam);
+    dessiner(maintenant, T, cam, boss);
+    majBarreBoss(infos);
     majBoutonsTactiles(maintenant);
     requestAnimationFrame(boucle);
   }
@@ -1233,8 +1165,7 @@ function lancerJeu(nom, tete) {
   setInterval(majScores, 250);
 
   // --- Dessin ---
-  function dessiner(maintenant, T, cam, infos, boss, attaque) {
-    const combat = !!boss;
+  function dessiner(maintenant, T, cam, boss) {
     const W = canvas.width, H = canvas.height;
     const e = Math.min(W / VUE_L, H / VUE_H);
     const ox = (W - VUE_L * e) / 2, oy = (H - VUE_H * e) / 2;
@@ -1275,6 +1206,7 @@ function lancerJeu(nom, tete) {
     ctx.lineWidth = Math.max(3, 5 * e);
     ctx.beginPath();
     for (const t of visibles) for (const p of t.plateformes) {
+      if (plateformeEffacee(p, violettes)) continue;
       ctx.moveTo(sx(p.x), sy(p.y));
       ctx.lineTo(sx(p.x + p.w), sy(p.y));
     }
@@ -1295,8 +1227,10 @@ function lancerJeu(nom, tete) {
       dessinerDrone(sx(p.x), sy(p.y), e, maintenant, d.tireur);
     }
 
-    // Le boss et ses lasers
-    if (boss) dessinerBoss(boss, attaque, infos, e, sx, sy, maintenant);
+    // Le boss et ses attaques (voir boss.js)
+    const vue = { ctx, e, sx, sy, cam, maintenant };
+    if (boss) dessinerBoss(boss, vue, tirsEncaisses);
+    for (const o of violettes) if (o.r < 1400) dessinerOnde(vue, o, "124, 58, 237", 1);
 
     // Balles des drones violets (y compris celles des drones abattus depuis)
     ctx.fillStyle = COULEUR_DRONE_TIREUR;
@@ -1413,160 +1347,11 @@ function lancerJeu(nom, tete) {
     ctx.fillText("Retour en salle d'attente dans " + reste + " s", x + l / 2, y + h - 22 * e);
   }
 
-  // --- Boss ---
-  function dessinerBoss(g, att, infos, e, sx, sy, maintenant) {
-    const S = g.S * e;
-    // la tête tremble quand il rit
-    const dy = att && att.type === "bouche" ? Math.sin(att.t * 22) * 3 * e * (att.laser ? 0.4 : 1) : 0;
-    const X = sx(g.x0), Y = sy(g.yHaut) + dy;
-    // Ouverture de la mâchoire (0 = fermée, 1 = grande ouverte) : il rit, puis tire
-    const ouverture = att && att.type === "bouche" ? (att.laser ? 1 : 0.45 + 0.55 * Math.abs(Math.sin(att.t * 11))) : 0;
-    const ecartBouche = ouverture * g.ouvertureMax * e;          // en pixels
-    const photo = imageTete(BOSS_TETE);
-    if (photo) dessinerMarionnette(photo, g.v, X, Y, S, ecartBouche, ouverture, e);
-    else dessinerVisageDefaut(X, Y, S, g.v);
-
-    const yeux = g.yeux.map(o => ({ x: sx(o.x), y: sy(o.y) + dy, l: o.l * e, h: o.h * e }));
-    // centre de la bouche ouverte (d'où sort le laser)
-    const b = { x: X + S * g.v.bouche.x, y: Y + S * g.v.bouche.y + ecartBouche / 2, l: g.bouche.l * e, h: g.bouche.h * e };
-    const finLaser = BOSS_ALERTE_S + BOSS_LASER_S;
-
-    if (att && att.type === "yeux") {
-      // Il cligne deux fois des yeux…
-      const ferme = att.t < 0.14 || (att.t > 0.28 && att.t < 0.42);
-      if (ferme) {
-        for (const o of yeux) {
-          ctx.fillStyle = g.v.peau;
-          ctx.beginPath();
-          ctx.ellipse(o.x, o.y, o.l * 0.8, Math.max(o.h * 1.9, 4 * e), 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = "#2a1a14"; ctx.lineWidth = Math.max(1.5, 2.5 * e);
-          ctx.beginPath(); ctx.moveTo(o.x - o.l * 0.6, o.y); ctx.lineTo(o.x + o.l * 0.6, o.y); ctx.stroke();
-        }
-      }
-      // … puis des points rouges s'allument dans ses yeux, et le laser part
-      if (att.t >= 0.55) {
-        const p = Math.min(1, (att.t - 0.55) / (BOSS_ALERTE_S - 0.55));
-        for (const o of yeux) pointRouge(o.x, o.y, (3 + 6 * p) * e);
-      }
-      if (att.laser) for (const o of yeux) dessinerLaser(o.x, o.y, sx, e, att.t, finLaser, maintenant);
-    } else if (att && att.type === "bouche") {
-      // Il rit (la mâchoire s'ouvre et se ferme, voir dessinerMarionnette), un point
-      // rouge apparaît dans sa bouche, puis le laser
-      if (!photo) {
-        ctx.fillStyle = "#3a0b0b";
-        ctx.beginPath();
-        ctx.ellipse(b.x, b.y, b.l * 0.5, Math.max(b.h * 1.4, 6 * e) * ouverture, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (att.t >= 0.9) pointRouge(b.x, b.y, (4 + 6 * Math.min(1, (att.t - 0.9) / 0.7)) * e);
-      if (att.laser) dessinerLaser(b.x, b.y, sx, e, att.t, finLaser, maintenant);
-    }
-
-    // Barre de vie au-dessus de sa tête
-    const reste = Math.max(0, BOSS_VIES - (monde.degats.get(infos.combat) || 0));
-    const l = 280 * e, h = 14 * e;
-    const bx = Math.min(sx(g.cx) - l / 2, sx(infos.cam + VUE_L) - l - 10 * e);
-    const by = sy(VUE_H - SOL_MARGE - 26);   // tout en haut de l'écran, au-dessus du boss
-    ctx.fillStyle = "#1b1b1b";
-    ctx.fillRect(bx - 2 * e, by - 2 * e, l + 4 * e, h + 4 * e);
-    ctx.fillStyle = "#3f3f46";
-    ctx.fillRect(bx, by, l, h);
-    ctx.fillStyle = "#dc2626";
-    ctx.fillRect(bx, by, l * reste / BOSS_VIES, h);
-    ctx.fillStyle = "#1b1b1b";
-    ctx.font = "800 " + Math.round(Math.max(12, 16 * e)) + "px system-ui, sans-serif";
-    ctx.textAlign = "left"; ctx.textBaseline = "bottom";
-    ctx.fillText("BOSS · " + reste + " / " + BOSS_VIES, bx, by - 4 * e);
-  }
-
-  // Tête du boss façon marionnette en papier découpé : la photo est coupée le long de
-  // la bouche, et la mâchoire (tout le bas) descend en pivotant côté nuque, laissant
-  // voir la bouche ouverte (dents, langue). Un liseré blanc souligne la découpe.
-  function dessinerMarionnette(photo, v, X, Y, S, ecart, ouverture, e) {
-    if (ecart < 0.5) { ctx.drawImage(photo, X, Y, S, S); return; }
-    const iw = photo.naturalWidth, ih = photo.naturalHeight;
-    const coupe = v.bouche.y;                 // ligne de la bouche (fraction de l'image)
-    const yCoupe = Y + S * coupe;
-    const xD = X + S * v.droite;
-    const angle = -ouverture * 0.07;          // la mâchoire pivote côté nuque (à droite)
-
-    // L'intérieur de la bouche
-    const cx = X + S * v.bouche.x, demi = S * v.bouche.l * 0.8;
-    const xG = Math.max(X + S * v.gauche, cx - demi * 1.9);  // liseré : sur la largeur de la mâchoire
-    ctx.fillStyle = "#2a0606";
-    ctx.beginPath();
-    ctx.roundRect(cx - demi, yCoupe - 3 * e, demi * 2, ecart + 8 * e, 12 * e);
-    ctx.fill();
-    ctx.fillStyle = "#b8323f";                // langue
-    ctx.beginPath();
-    ctx.ellipse(cx, yCoupe + ecart + 2 * e, demi * 0.62, Math.min(ecart * 0.4, 16 * e), 0, Math.PI, 0);
-    ctx.fill();
-    ctx.fillStyle = "#f4efe2";                // dents du haut
-    const nbDents = 6, lDent = (demi * 1.5) / nbDents;
-    for (let i = 0; i < nbDents; i++) {
-      ctx.fillRect(cx - demi * 0.75 + i * lDent + 1 * e, yCoupe, lDent - 2 * e, Math.min(ecart * 0.28, 11 * e));
-    }
-
-    // La mâchoire (bas de l'image), qui descend en pivotant
-    ctx.save();
-    ctx.translate(xD, yCoupe); ctx.rotate(angle); ctx.translate(-xD, -yCoupe);
-    ctx.drawImage(photo, 0, ih * coupe, iw, ih * (1 - coupe), X, yCoupe + ecart, S, S * (1 - coupe));
-    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = Math.max(2, 3 * e);
-    ctx.beginPath(); ctx.moveTo(xG + 6 * e, yCoupe + ecart); ctx.lineTo(xD - 6 * e, yCoupe + ecart); ctx.stroke();
-    ctx.restore();
-
-    // Le haut de la tête, avec son liseré
-    ctx.drawImage(photo, 0, 0, iw, ih * coupe, X, Y, S, S * coupe);
-    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = Math.max(2, 3 * e);
-    ctx.beginPath(); ctx.moveTo(xG + 6 * e, yCoupe); ctx.lineTo(xD - 6 * e, yCoupe); ctx.stroke();
-  }
-
-  function pointRouge(x, y, r) {
-    const grad = ctx.createRadialGradient(x, y, 0, x, y, r * 2.2);
-    grad.addColorStop(0, "#ffffff");
-    grad.addColorStop(0.25, "#ff2a2a");
-    grad.addColorStop(1, "rgba(255,0,0,0)");
-    ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // Laser horizontal depuis (x, y) jusqu'au bord gauche de l'écran
-  function dessinerLaser(x, y, sx, e, t, fin, maintenant) {
-    const apparition = Math.min(1, (t - BOSS_ALERTE_S) / 0.12);
-    const extinction = Math.min(1, (fin - t) / 0.25);
-    const epaisseur = LASER_EPAISSEUR * e * (0.88 + 0.12 * Math.sin(maintenant / 25)) * Math.min(apparition, extinction);
-    const gauche = sx(-1e6);
-    ctx.fillStyle = "rgba(255, 40, 40, 0.28)";
-    ctx.fillRect(gauche, y - epaisseur * 0.9, x - gauche, epaisseur * 1.8);
-    ctx.fillStyle = "#ff1f1f";
-    ctx.fillRect(gauche, y - epaisseur / 2, x - gauche, epaisseur);
-    ctx.fillStyle = "#fff1f1";
-    ctx.fillRect(gauche, y - epaisseur * 0.16, x - gauche, epaisseur * 0.32);
-    pointRouge(x, y, 9 * e);
-  }
-
-  function dessinerVisageDefaut(X, Y, S, v) {
-    ctx.fillStyle = v.peau;
-    ctx.strokeStyle = "#1b1b1b";
-    ctx.lineWidth = Math.max(2, S * 0.012);
-    ctx.beginPath();
-    ctx.ellipse(X + (v.gauche + v.droite) / 2 * S, Y + (v.haut + v.bas) / 2 * S,
-                (v.droite - v.gauche) / 2 * S, (v.bas - v.haut) / 2 * S, 0, 0, Math.PI * 2);
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#1b1b1b";
-    for (const o of v.yeux) { ctx.beginPath(); ctx.ellipse(X + o.x * S, Y + o.y * S, o.l * S * 0.35, o.h * S * 0.8, 0, 0, Math.PI * 2); ctx.fill(); }
-    ctx.beginPath();
-    ctx.moveTo(X + (v.bouche.x - v.bouche.l / 2) * S, Y + v.bouche.y * S);
-    ctx.quadraticCurveTo(X + v.bouche.x * S, Y + (v.bouche.y + v.bouche.h) * S, X + (v.bouche.x + v.bouche.l / 2) * S, Y + v.bouche.y * S);
-    ctx.stroke();
-  }
-
   // Barre en haut : temps avant le prochain boss (ou "BOSS !" pendant le combat)
   const barreBoss = document.getElementById("barre-boss");
   const barreRemplie = barreBoss.querySelector(".rempli");
   const barreTexte = barreBoss.querySelector(".texte");
-  function majBarreBoss(infos, cam) {
+  function majBarreBoss(infos) {
     // (à l'image exacte où la partie démarre, les infos viennent encore de la salle d'attente)
     if (monde.phase !== "jeu" || (infos.combat < 0 && infos.arrivee === undefined)) { barreBoss.hidden = true; return; }
     barreBoss.hidden = false;

@@ -1,9 +1,9 @@
 """Serveur local de développement (uniquement sur ce PC, 127.0.0.1).
 
 - Sert les fichiers du jeu, comme `python -m http.server`.
-- GET  /outils/photos          -> liste des photos du dossier pictures/
+- GET  /outils/photos          -> liste des photos de pictures/people/<personne>/
 - POST /outils/tetes/vider     -> vide le dossier tetes/
-- POST /outils/tetes/<nom>.png -> enregistre une tête découpée dans tetes/
+- POST /outils/tetes/<nom>.webp -> enregistre une tête découpée dans tetes/
 - POST /outils/tetes/liste.json -> enregistre la liste des têtes
 
 Lancement : python outils/serveur.py 8000
@@ -15,10 +15,10 @@ import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PHOTOS = os.path.join(RACINE, "pictures")
+PERSONNES = os.path.join(RACINE, "pictures", "people")  # un sous-dossier par personne
 TETES = os.path.join(RACINE, "tetes")
 EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
-NOM_VALIDE = re.compile(r"^[a-z0-9_-]{1,60}\.png$|^liste\.json$")
+NOM_VALIDE = re.compile(r"^[a-z0-9_-]{1,60}\.webp$|^liste\.json$")
 
 
 class Gestionnaire(SimpleHTTPRequestHandler):
@@ -40,9 +40,14 @@ class Gestionnaire(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.split("?")[0] == "/outils/photos":
-            os.makedirs(PHOTOS, exist_ok=True)
-            fichiers = sorted(f for f in os.listdir(PHOTOS) if f.lower().endswith(EXTENSIONS))
-            return self.repondre_json(200, fichiers)
+            photos = []
+            if os.path.isdir(PERSONNES):
+                for personne in sorted(os.listdir(PERSONNES)):
+                    dossier = os.path.join(PERSONNES, personne)
+                    if os.path.isdir(dossier):
+                        photos += [{"personne": personne, "fichier": f} for f in sorted(os.listdir(dossier))
+                                   if f.lower().endswith(EXTENSIONS)]
+            return self.repondre_json(200, photos)
         return super().do_GET()
 
     def do_POST(self):

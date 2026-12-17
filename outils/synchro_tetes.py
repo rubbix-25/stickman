@@ -103,12 +103,16 @@ def main():
 
     # 1) Le bucket (public en lecture : le jeu télécharge les têtes sans clé,
     #    mais seulement s'il connaît le nom du dossier secret)
+    reglages = {"public": True, "file_size_limit": 2_000_000,
+                "allowed_mime_types": ["image/webp", "image/png", "application/json"]}
     code, rep = appel("GET", f"{base}/bucket/{BUCKET}", cle)
-    if code != 200:
-        code, rep = appel("POST", f"{base}/bucket", cle, {
-            "id": BUCKET, "name": BUCKET, "public": True,
-            "file_size_limit": 2_000_000, "allowed_mime_types": ["image/png", "application/json"],
-        })
+    if code == 200:
+        if set(json.loads(json.dumps(rep)).get("allowed_mime_types") or []) != set(reglages["allowed_mime_types"]):
+            code, rep = appel("PUT", f"{base}/bucket/{BUCKET}", cle, reglages)
+            if code != 200:
+                sys.exit(f"Impossible de mettre à jour le bucket ({code}) : {rep}")
+    else:
+        code, rep = appel("POST", f"{base}/bucket", cle, {"id": BUCKET, "name": BUCKET, **reglages})
         if code not in (200, 201):
             sys.exit(f"Impossible de créer le bucket ({code}) : {rep}")
         print("Bucket « tetes » créé.")
@@ -119,16 +123,18 @@ def main():
             liste = json.load(f)
     except FileNotFoundError:
         sys.exit("Pas de tetes/liste.json : lance d'abord l'extraction (outils/extraire.html).")
-    a_garder = {f"{code_dossier}/{t['fichier']}" for t in liste["tetes"]} | {f"{code_dossier}/liste.json"}
+    # têtes des joueurs + expressions des boss
+    images = [t["fichier"] for t in liste["tetes"]] + [i["fichier"] for p in liste.get("boss", []) for i in p["images"]]
+    a_garder = {f"{code_dossier}/{f}" for f in images} | {f"{code_dossier}/liste.json"}
 
     # 3) Envoi des têtes dans le dossier secret (on remplace si elles existent)
-    for t in liste["tetes"]:
-        with open(os.path.join(TETES, t["fichier"]), "rb") as f:
-            code, rep = appel("POST", f"{base}/object/{BUCKET}/{code_dossier}/{t['fichier']}", cle, f.read(),
-                              "image/png", {"x-upsert": "true", "cache-control": "max-age=3600"})
+    for nom in images:
+        with open(os.path.join(TETES, nom), "rb") as f:
+            code, rep = appel("POST", f"{base}/object/{BUCKET}/{code_dossier}/{nom}", cle, f.read(),
+                              "image/webp" if nom.endswith(".webp") else "image/png", {"x-upsert": "true", "cache-control": "max-age=3600"})
         if code not in (200, 201):
-            sys.exit(f"Échec de l'envoi de {t['fichier']} ({code}) : {rep}")
-        print("Envoyée :", t["fichier"])
+            sys.exit(f"Échec de l'envoi de {nom} ({code}) : {rep}")
+        print("Envoyée :", nom)
 
     # 4) La liste, avec un cache court pour que les changements arrivent vite
     with open(os.path.join(TETES, "liste.json"), "rb") as f:
@@ -146,7 +152,7 @@ def main():
         for n in a_supprimer:
             print("Supprimée :", n)
 
-    print(f"Terminé : {len(liste['tetes'])} tête(s) en ligne.")
+    print(f"Terminé : {len(images)} image(s) en ligne.")
     print(f"À ajouter à la fin des liens du jeu : &cle={code_dossier}")
 
 
