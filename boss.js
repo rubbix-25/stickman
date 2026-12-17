@@ -14,6 +14,7 @@
 // et leurs rôles). Sans photos (lien sans code), on dessine un visage simple.
 // ====================================================================
 
+const BOSS_ACTIFS = false;              // (réglage de test) false : pas de boss, sauf avec &boss=A, B ou C dans le lien
 const BOSS_VIES = 3;                   // nombre de tirs pour battre un boss (type C : pour chaque tête)
 const BOSS_PREMIER_S = 10;             // (réglage de test) le premier arrive 10 s après le début
 const BOSS_DELAI_S = 10;               // (réglage de test) puis 10 s après chaque victoire
@@ -155,7 +156,7 @@ const bossBattu = k => (planBoss(k).type === "C" ? [0, 1, 2] : [0]).every(i => v
 // La fin d'un combat dépend des joueurs : elle est connue par le message "boss vaincu".
 function infosBoss(T) {
   const cam = cameraA(T);
-  if (monde.phase !== "jeu") return { cam, combat: -1 };
+  if (monde.phase !== "jeu" || !(BOSS_ACTIFS || bossForce())) return { cam, combat: -1 };
   let depuis = 0;   // référence pour la barre de temps (début de partie ou dernière victoire)
   let debut = BOSS_PREMIER_S * 1000;
   for (let k = 0; ; k++) {
@@ -247,7 +248,7 @@ function etatB(b, [p]) {
 // qu'elles touchent (l'effet reste après la mort du boss).
 function ondesViolettes(T) {
   const l = [];
-  if (monde.phase !== "jeu") return l;
+  if (monde.phase !== "jeu" || !(BOSS_ACTIFS || bossForce())) return l;
   let debut = BOSS_PREMIER_S * 1000;
   for (let k = 0; T >= debut; k++) {
     const fin = monde.morts.get(k) ?? Infinity;
