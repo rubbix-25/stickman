@@ -352,7 +352,10 @@ function troncon(i) {
 
 function genererTroncon(i) {
   if (monde.phase === "attente") {
-    return { plateformes: i === 0 ? PLATEFORMES_SALLE : [], drones: [], coeur: null, trous: [] };
+    // chaque plateforme est rangée dans le tronçon où elle commence (les collisions ne
+    // regardent que les tronçons proches du joueur)
+    const plateformes = PLATEFORMES_SALLE.filter(p => Math.floor(p.x / TRONCON) === i);
+    return { plateformes, drones: [], coeur: null, trous: [] };
   }
   const debut = i * TRONCON;
   const r = aleatoire(hachage(monde.graine, i, 7));
