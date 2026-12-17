@@ -508,7 +508,7 @@ function dessinerCornes(g, v) {
   ctx.save(); ctx.strokeStyle = "#1b1b1b"; ctx.lineWidth = Math.max(1.5, 3 * e); ctx.lineJoin = "round";
   // collerette derrière la tête, puis deux cornes
   ctx.fillStyle = VERT_FONCE; ctx.beginPath();
-  for (let i = 0; i <= 26; i++) { const a = Math.PI * 0.75 + i / 26 * Math.PI * 1.5, r = (i % 2 ? 98 : 78) * k; ctx[i ? "lineTo" : "moveTo"](x + Math.cos(a) * r, y + Math.sin(a) * r); }
+  for (let i = 0; i <= 26; i++) { const a = Math.PI * 0.75 + i / 26 * Math.PI * 1.5, r = (i % 2 ? 86 : 69) * k; ctx[i ? "lineTo" : "moveTo"](x + Math.cos(a) * r, y + Math.sin(a) * r); }
   ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.fillStyle = VENTRE;
   for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x + s * 18 * k, y - 62 * k); ctx.quadraticCurveTo(x + s * 34 * k, y - 100 * k, x + s * 62 * k, y - 122 * k); ctx.quadraticCurveTo(x + s * 60 * k, y - 80 * k, x + s * 44 * k, y - 48 * k); ctx.closePath(); ctx.fill(); ctx.stroke(); }
