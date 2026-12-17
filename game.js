@@ -34,9 +34,9 @@ const HAUTEUR_ACCROUPI = 28;
 
 const VIES_MAX = 3;
 const INVINCIBLE_MS = 2000;     // après avoir été touché
-const CADENCE_TIR_MS = 2000;    // un tir toutes les 2 s
-const CADENCE_POTION_MS = 1000;  // avec la potion (valeur provisoire)
-const DUREE_POTION_MS = 15000;  // durée de l'effet de la potion (valeur provisoire)
+// Un tir toutes les 2 s ; 1,5 s après une potion, 1 s après deux (jusqu'à la fin de la partie)
+const CADENCES_TIR_MS = [2000, 1500, 1000];
+const POTIONS_MAX = CADENCES_TIR_MS.length - 1;
 const VITESSE_BALLE = 650;
 const DUREE_BALLE_MS = 1500;
 const RAYON_DRONE = 18;         // pour mes tirs
@@ -566,8 +566,8 @@ function lancerJeu(nom, tete) {
     marche: false, baisse: false, sol: true, phase: 0,
     h: performance.now(),
     vies: VIES_MAX, score: 0, elimine: false,
-    invincibleJusqua: 0, prochainTir: 0, recharge: CADENCE_TIR_MS,
-    potionJusqua: 0,      // potion : on tire plus vite jusqu'à ce moment
+    invincibleJusqua: 0, prochainTir: 0, recharge: CADENCES_TIR_MS[0],
+    potions: 0,           // potions bues dans cette partie (0 à POTIONS_MAX)
     pret: false,          // salle d'attente : prêt à lancer la partie
     spectateur: false,    // arrivé pendant une partie : on regarde seulement
   };
@@ -593,7 +593,7 @@ function lancerJeu(nom, tete) {
     moi.pret = false;
     accroupiVerrouille = false;
     moi.invincibleJusqua = monde.phase === "jeu" ? performance.now() + INVINCIBLE_MS : 0;
-    moi.prochainTir = 0; moi.potionJusqua = 0;
+    moi.prochainTir = 0; moi.potions = 0;
   }
   reinitialiserMoi(false);
 
@@ -645,7 +645,7 @@ function lancerJeu(nom, tete) {
       vx: Math.round(moi.vx), vy: Math.round(moi.vy),
       dir: moi.dir, marche: moi.marche, baisse: moi.baisse, sol: moi.sol,
       vies: moi.vies, score: moi.score, elim: moi.elimine,
-      inv: maintenant < moi.invincibleJusqua, pot: maintenant < moi.potionJusqua,
+      inv: maintenant < moi.invincibleJusqua, pot: moi.potions,
       pret: moi.pret, spect: moi.spectateur,
       s: monde.graine, n: monde.partie, T: Math.round(h + monde.decalage),
       ph: monde.phase, o: monde.origine,
@@ -748,7 +748,7 @@ function lancerJeu(nom, tete) {
       if (m.s !== monde.graine || typeof m.h !== "number") return;
       const j = autres.get(m.id);
       balles.push({ proprio: m.id, local: false, x: +m.x, y: +m.y, dir: m.dir < 0 ? -1 : 1, h: m.h, couleur: j ? j.couleur : "#1b1b1b", recu });
-      if (j) { j.dernierTir = m.h; j.recharge = m.r === CADENCE_POTION_MS ? CADENCE_POTION_MS : CADENCE_TIR_MS; } // pour sa barre de recharge
+      if (j) { j.dernierTir = m.h; j.recharge = CADENCES_TIR_MS.includes(m.r) ? m.r : CADENCES_TIR_MS[0]; } // pour sa barre de recharge
       sonTir(0.5);
       return;
     }
@@ -767,7 +767,7 @@ function lancerJeu(nom, tete) {
     j.score = Math.max(0, m.score | 0);
     j.elimine = !!m.elim;
     j.inv = !!m.inv;
-    j.potion = !!m.pot;
+    j.potions = Math.max(0, Math.min(POTIONS_MAX, m.pot | 0));
     j.graine = m.s;
     j.pret = !!m.pret;
     j.spectateur = !!m.spect;
@@ -889,7 +889,7 @@ function lancerJeu(nom, tete) {
   function tirer() {
     const maintenant = performance.now();
     if (moi.elimine || maintenant < moi.prochainTir) return;
-    moi.recharge = maintenant < moi.potionJusqua ? CADENCE_POTION_MS : CADENCE_TIR_MS;
+    moi.recharge = CADENCES_TIR_MS[moi.potions];
     moi.prochainTir = maintenant + moi.recharge;
     const b = {
       proprio: moi.id, local: true, dir: moi.dir, h: maintenant, couleur: moi.couleur,
@@ -1120,13 +1120,14 @@ function lancerJeu(nom, tete) {
           }
         }
       }
-      // Une potion à ramasser ? (elle circule sur le réseau comme un cœur)
-      for (const t of tronconsEntre(moi.x - 100, moi.x + 100)) {
+      // Une potion à ramasser ? (elle circule sur le réseau comme un cœur ; avec deux
+      // potions on est au maximum : on laisse les suivantes aux autres)
+      if (moi.potions < POTIONS_MAX) for (const t of tronconsEntre(moi.x - 100, moi.x + 100)) {
         const c = t.potion;
-        if (c && !monde.coeursPris.has(c.id) && toucheRond([zoneCorps()], c.x, c.y, 16)) {
+        if (moi.potions < POTIONS_MAX && c && !monde.coeursPris.has(c.id) && toucheRond([zoneCorps()], c.x, c.y, 16)) {
           monde.coeursPris.add(c.id);
-          moi.potionJusqua = maintenant + DUREE_POTION_MS;
-          moi.prochainTir = Math.min(moi.prochainTir, maintenant + CADENCE_POTION_MS);
+          moi.potions += 1;
+          moi.prochainTir = Math.min(moi.prochainTir, maintenant + CADENCES_TIR_MS[moi.potions]);
           glissando("sine", 420, 1100, 0.35, 0.12);
           net.send({ t: "coeur", id: moi.id, s: monde.graine, coeur: c.id });
         }
@@ -1135,7 +1136,7 @@ function lancerJeu(nom, tete) {
     moi.h = maintenant;
 
     // Départ, arrêt, saut, atterrissage, vie perdue... : on prévient tout de suite
-    const intention = [moi.vx, moi.dir, moi.baisse, moi.sol, moi.vies, moi.elimine, moi.score, moi.pret, maintenant < moi.potionJusqua].join("|");
+    const intention = [moi.vx, moi.dir, moi.baisse, moi.sol, moi.vies, moi.elimine, moi.score, moi.pret, moi.potions].join("|");
     if (intention !== derniereIntention) {
       derniereIntention = intention;
       envoyer();
@@ -1652,10 +1653,9 @@ function lancerJeu(nom, tete) {
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
     ctx.fillText(j.nom + (monde.phase === "attente" && j.pret ? " ✓" : ""), teteX, hautTete - 8 * s);
-    // Potion active : une petite fiole à côté du nom (la mienne clignote quand l'effet se termine)
-    const potion = estMoi ? moi.potionJusqua - maintenant : j.potion ? Infinity : 0;
-    if (potion > 0 && (potion > 3000 || Math.floor(maintenant / 200) % 2)) {
-      dessinerPotion(teteX - ctx.measureText(j.nom).width / 2 - 13 * s, hautTete - 16 * s, s * 0.7);
+    // Potions bues : une petite fiole pour chacune, à côté du nom
+    for (let n = 0; n < (j.potions || 0); n++) {
+      dessinerPotion(teteX - ctx.measureText(j.nom).width / 2 - (13 + n * 14) * s, hautTete - 16 * s, s * 0.7);
     }
     // Barre de recharge du pistolet (pour tout le monde). Pour un autre joueur, on
     // la calcule à partir de l'heure de son dernier tir, sur notre affichage décalé.
