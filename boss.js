@@ -2,7 +2,7 @@
 // Les boss
 //   type A : une tête géante collée à droite, qui rit et tire des lasers
 //            (par les yeux ou par la bouche) ;
-//   type B : une tête qui apparaît 3 s dans un coin au hasard et lance une onde
+//   type B : une tête qui se glisse 3 s dans un coin au hasard et lance une onde
 //            rouge (blesse) ou, rarement, violette (efface les plateformes) ;
 //   type C : un dragon à trois têtes qui crache de grosses boules de feu.
 //
@@ -14,9 +14,9 @@
 // et leurs rôles). Sans photos (lien sans code), on dessine un visage simple.
 // ====================================================================
 
-const BOSS_VIES = 10;                  // nombre de tirs pour battre un boss
+const BOSS_VIES = 3;                   // nombre de tirs pour battre un boss
 const BOSS_PREMIER_TRONCON = 4;        // le premier arrive quand le 4e tronçon entre à l'écran
-const BOSS_DELAI_S = 60;               // puis 1 min après chaque victoire
+const BOSS_DELAI_S = 10;               // (réglage de test) puis 10 s après chaque victoire
 const BOSS_ARRIVEE_S = 1.5;            // types A et C : ils glissent depuis la droite
 
 // Type A
@@ -33,8 +33,12 @@ const EXPRESSION_S = 2.2;              // entre les attaques, il change d'expres
 
 // Type B
 const B_VISAGE = 125;
-const B_VISIBLE_S = 3, B_CACHE_S = 1.2;
-const B_ONDE_A_S = 1.1;                // moment du lancer de l'onde, après l'apparition
+const B_GLISSE_S = 0.6;                // il entre en glissant depuis le bord de l'écran...
+const B_PLACE_S = 3;                   // ... reste en place...
+const B_SORTIE_S = 0.5;                // ... et repart par où il est venu
+const B_VISIBLE_S = B_GLISSE_S + B_PLACE_S + B_SORTIE_S, B_CACHE_S = 0.8;
+const B_ONDE_A_S = B_GLISSE_S + 1.1;   // moment du lancer de l'onde (une fois en place)
+const B_RECUL = 360;                   // distance parcourue en glissant
 const B_ONDE_S = 1.8;                  // durée de l'onde rouge (elle s'arrête au centre de l'écran)
 const B_ONDE_EPAISSEUR = 18;
 const B_VIOLETTE_SUR = 20;             // environ une onde sur 20 est violette
@@ -56,6 +60,7 @@ const VISAGE_DEFAUT = {
   bouche: { x: 0.5, y: 0.72, l: 0.26, h: 0.06 },
   haut: 0.14, bas: 0.9, gauche: 0.16, droite: 0.84, peau: "#e2b48a",
 };
+const RIRE_PAS_S = 0.28;                // une syllabe toutes les 0,28 s (texte et son)
 const RIRES = { ha: "HA HA HA HA", he: "HE HE HE HE", ho: "HO HO HO HO" };
 
 // ---------- Les personnes ----------
@@ -99,17 +104,15 @@ function melanger(n, ...graine) {
   for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
   return l;
 }
-// Ordre au hasard, mais chaque type sort une fois par série de trois, et chaque
-// personne une fois avant de revenir.
+// Les types tournent dans l'ordre A, B, C, A... Les personnes aussi, dans un ordre tiré au
+// sort à chaque partie : une série A + B + C utilise les 5 suivantes (1 + 1 + 3). Dès 4
+// personnes, deux boss qui se suivent n'ont donc jamais quelqu'un en commun.
 function planBoss(k) {
-  const type = bossForce() || "ABC"[melanger(3, monde.graine, Math.floor(k / 3), 501)[k % 3]];
-  const n = equipeBoss.length;
+  const force = bossForce(), type = force || "ABC"[k % 3], n = equipeBoss.length;
   if (!n) return { type, qui: [null, null, null] };
-  if (type === "C") {
-    const l = melanger(n, monde.graine, k, 503);
-    return { type, qui: [0, 1, 2].map(i => equipeBoss[l[i % n]]) };
-  }
-  return { type, qui: [equipeBoss[melanger(n, monde.graine, Math.floor(k / n), 502)[k % n]]] };
+  const ordre = melanger(n, monde.graine, 502);
+  const debut = force ? k : Math.floor(k / 3) * 5 + k % 3;
+  return { type, qui: (type === "C" ? [0, 1, 2] : [0]).map(i => equipeBoss[ordre[(debut + i) % n]]) };
 }
 // Nombre de 0 à n - 1, identique pour tous (passe par aleatoire() : les derniers chiffres
 // de hachage() seuls se suivent trop pour un pile ou face)
@@ -127,7 +130,7 @@ function expression(p, t, a, b) {
   const n = Math.floor(t / EXPRESSION_S), dans = t - n * EXPRESSION_S;
   if (tirage(2, a, b, n, 61) === 0) {
     const rire = ["ha", "he", "ho"][tirage(3, a, b, n, 62)];
-    return { image: imageRole(p, rire, a, b, n, 63), rire: RIRES[rire], dans, duree: EXPRESSION_S,
+    return { image: imageRole(p, rire, a, b, n, 63), rire: RIRES[rire], cleRire: "rire" + a + ":" + b + ":" + n, dans, duree: EXPRESSION_S,
              ouverture: dans < EXPRESSION_S - 0.3 ? 0.15 + 0.6 * Math.abs(Math.sin(dans * 8)) : 0 };
   }
   let image = null;
@@ -216,13 +219,14 @@ function etatB(b, [p]) {
   if (u >= B_VISIBLE_S) return;
   const { coin, violette } = apparitionB(b.k, n), x = b.cam + coin[0], y = coin[1];
   const tire = u >= B_ONDE_A_S, rire = ["ha", "he", "ho"][tirage(3, b.k, n, 73)];
-  // il surgit avec un petit rebond, et se dégonfle en partant
-  const a = Math.min(1, u / 0.35), echelle = Math.min(1 + 0.25 * Math.sin(a * Math.PI) * (1 - a) * 2, 2) * Math.min(a * 1.2, 1) *
-    Math.max(0, Math.min(1, (B_VISIBLE_S - u) / 0.2));
-  const g = placerTete(imageRole(p, tire ? "bouche" : rire, b.k, n, 74), B_VISAGE, x, y, ...centreVisage);
-  b.tetes.push({ ...g, dans: tire ? u - B_ONDE_A_S : u, rire: RIRES[rire], duree: B_VISIBLE_S, tRire: u,
-    ouverture: tire ? 1 : 0.2 + 0.6 * Math.abs(Math.sin(u * 9)), ouvertureMax: B_VISAGE * 0.2, echelle, alpha: Math.min(1, u / 0.5),
-    touchable: u > 0.2, blesse: u > 0.6 });   // on a un court instant pour s'écarter
+  // dehors : 1 = caché derrière le bord le plus proche, 0 = en place
+  const entree = Math.min(1, u / B_GLISSE_S), sortie = Math.max(0, (u - B_GLISSE_S - B_PLACE_S) / B_SORTIE_S);
+  const dehors = (1 - entree) ** 3 + sortie ** 3, cote = coin[0] < VUE_L / 2 ? -1 : 1;
+  const enPlace = entree >= 1 && sortie <= 0, tRire = u - B_GLISSE_S * 0.6;
+  const g = placerTete(imageRole(p, tire ? "bouche" : rire, b.k, n, 74), B_VISAGE, x + cote * dehors * B_RECUL, y, ...centreVisage);
+  b.tetes.push({ ...g, dans: tire ? u - B_ONDE_A_S : u, rire: RIRES[rire], cleRire: "rire" + b.k + ":b" + n, duree: B_VISIBLE_S - B_SORTIE_S, tRire,
+    ouverture: tire ? 1 : 0.2 + 0.6 * Math.abs(Math.sin(u * 9)), ouvertureMax: B_VISAGE * 0.2, echelle: 1, alpha: 1,
+    touchable: dehors < 0.3, blesse: enPlace });
   if (tire && !violette) {
     const rmax = Math.hypot(VUE_L / 2 - coin[0], VUE_H / 2 - SOL_MARGE - coin[1]), f = (u - B_ONDE_A_S) / B_ONDE_S;
     if (f <= 1) b.ondes.push({ cle: "onde" + b.k + ":" + n, x, y, r: rmax * f, reste: 1 - f });
@@ -351,7 +355,7 @@ function dessinerRire(g, v) {
   ctx.font = "900 " + Math.round(taille) + "px system-ui, sans-serif";
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
   mots.forEach((m, i) => {
-    const u = t - i * 0.28; if (u < 0) return;
+    const u = t - i * RIRE_PAS_S; if (u < 0) return;
     const grand = 1 + 0.5 * Math.max(0, 1 - u / 0.15), fin = Math.max(0, Math.min(1, (g.duree - t) / 0.3));
     const pas = taille * 1.75, sens = gauche ? -1 : 1;
     const x = sx(g.cx + sens * (g.rx + 20)) + sens * taille * 0.7 + sens * (gauche ? mots.length - 1 - i : i) * pas;
@@ -519,7 +523,40 @@ function dessinerVieBoss(b, v) {
 function sonsBoss(b, violettes, dejaJoues) {
   const jouer = (cle, f) => { if (!dejaJoues.has(cle)) { dejaJoues.add(cle); f(); } };
   if (b && b.laser && b.laser.actif) jouer(b.laser.cle, () => sonLaser(Math.max(0.5, A_ALERTE_S + A_LASER_S - b.laser.t)));
+  if (b) b.tetes.forEach((g, i) => {
+    const t = g.tRire ?? g.dans;
+    // voix très grave pour le géant, plus aiguë pour les petites têtes
+    if (g.rire && t >= 0) jouer(g.cleRire, () => sonRire(g.rire.slice(0, 2).toLowerCase(),
+      b.type === "A" ? 92 : b.type === "B" ? 165 : [105, 128, 150][i], b.type === "C" ? 0.6 : 1, t));
+  });
   if (b) for (const o of b.ondes) jouer(o.cle, () => glissando("sine", 520, 90, 0.7, 0.16));
   if (b) for (const f of b.boules) if (f.age < 0.5) jouer(f.cle, () => glissando("sawtooth", 190, 45, 0.45, 0.07));
   for (const o of violettes) if (o.r < 400) jouer(o.cle, () => { glissando("sine", 900, 60, 1.4, 0.18); glissando("triangle", 450, 30, 1.6, 0.14); });
+}
+
+// Rire synthétisé, calé sur les syllabes affichées : une voix (dents de scie) et un souffle
+// pour le "h", passés dans trois filtres qui donnent la couleur de la voyelle.
+const VOYELLES = { ha: [[760, 1], [1250, 0.6], [2600, 0.25]], he: [[480, 1], [1900, 0.55], [2550, 0.3]], ho: [[430, 1], [800, 0.7], [2400, 0.1]] };
+function sonRire(voyelle, hauteur, volume, dejaPasse = 0, ac = audio) {
+  if (!ac) return;
+  const t0 = ac.currentTime + 0.01 - dejaPasse;
+  const voix = ac.createGain(), souffle = ac.createGain(), sortie = ac.createGain(), fin = t0 + 4 * RIRE_PAS_S + 0.1;
+  if (fin <= ac.currentTime + 0.1) return;
+  voix.gain.value = 0; souffle.gain.value = 0; sortie.gain.value = volume * (voyelle === "ha" ? 1.3 : 0.9); sortie.connect(ac.destination);
+  for (const [f, force] of VOYELLES[voyelle]) {
+    const filtre = ac.createBiquadFilter(), g = ac.createGain();
+    filtre.type = "bandpass"; filtre.frequency.value = f; filtre.Q.value = f / 130; g.gain.value = force;
+    voix.connect(filtre); souffle.connect(filtre); filtre.connect(g).connect(sortie);
+  }
+  const cordes = [1, 1.012].map(x => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = hauteur * x; o.connect(voix); o.start(); o.stop(fin); return [o, x]; });
+  const tampon = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.3), ac.sampleRate), d = tampon.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const bruit = ac.createBufferSource(); bruit.buffer = tampon; bruit.loop = true; bruit.connect(souffle); bruit.start(); bruit.stop(fin);
+  for (let i = 0; i < 4; i++) {
+    const t = t0 + i * RIRE_PAS_S, f = hauteur * [1.25, 1.15, 1.05, 0.92][i];   // le rire descend
+    if (t < ac.currentTime) continue;
+    souffle.gain.setValueAtTime(0, t); souffle.gain.linearRampToValueAtTime(0.5, t + 0.025); souffle.gain.linearRampToValueAtTime(0.03, t + 0.08); souffle.gain.linearRampToValueAtTime(0, t + 0.24);
+    voix.gain.setValueAtTime(0, t + 0.04); voix.gain.linearRampToValueAtTime(0.5, t + 0.075); voix.gain.setValueAtTime(0.5, t + 0.15); voix.gain.linearRampToValueAtTime(0, t + 0.25);
+    for (const [o, x] of cordes) { o.frequency.setValueAtTime(f * 1.12 * x, t + 0.04); o.frequency.exponentialRampToValueAtTime(f * 0.85 * x, t + 0.25); }
+  }
 }

@@ -558,7 +558,7 @@ function lancerJeu(nom, tete) {
     monde.coeursPris.clear();
     monde.morts.clear();
     monde.degats.clear();
-    coupsRecus.clear();
+    coupsRecus.clear(); sonsJoues.clear();
     monde.finDepuis = null;
     monde.tousPretsDepuis = null;
     classement = null;
