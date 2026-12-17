@@ -39,6 +39,13 @@ const CADENCES_TIR_MS = [2000, 1500, 1000];
 const POTIONS_MAX = CADENCES_TIR_MS.length - 1;
 const VITESSE_BALLE = 650;
 const DUREE_BALLE_MS = 1500;
+// Joueur éliminé : il devient un fantôme qui vole, et peut lancer un sort
+const VITESSE_FANTOME = 280;
+const SORT_RECHARGE_MS = 30000; // un sort toutes les 30 s...
+const SORT_CHARGE_MS = 3000;    // ... qui part 3 s après l'appui
+const SORT_RAYON = 125;         // l'onde bleue fait 1/4 de l'écran de large
+const SORT_ONDE_S = 0.6;        // temps qu'elle met à atteindre sa taille
+const INVERSION_MS = 15000;     // flèches inversées pour les joueurs touchés
 const RAYON_DRONE = 18;         // pour mes tirs
 // Ce qui blesse dans un drone, d'après son dessin : les hélices, puis le corps et les pattes
 const ZONES_DRONE = [{ x0: -31, x1: 31, y0: -2, y1: 8 }, { x0: -10, x1: 10, y0: -9, y1: 6 }];
@@ -447,6 +454,7 @@ function trouverDrone(id) {
 function predire(s, t) {
   const dt = Math.max(0, Math.min(t - s.h, PREDICTION_MAX_MS)) / 1000;
   const x = s.x + s.vx * dt;
+  if (s.fan) return { x, y: s.y + s.vy * dt };   // un fantôme vole tout droit
   let y = s.sol ? s.y : s.y + s.vy * dt - GRAVITE / 2 * dt * dt;
   if (y < 0 && s.y >= 0 && !trouA(x)) y = 0;   // le sol arrête, sauf au-dessus d'un trou
   return { x, y };
@@ -474,7 +482,7 @@ function interpoler(j, maintenant) {
   const a = histo[i], b = histo[i + 1];
 
   const p = predire(a, tAffiche);
-  if (b && tAffiche >= a.h) {
+  if (b && tAffiche >= a.h && a.fan === b.fan) {
     const k = (tAffiche - a.h) / (b.h - a.h);
     const pb = predire(a, b.h);
     p.x += (b.x - pb.x) * k;
@@ -482,6 +490,7 @@ function interpoler(j, maintenant) {
     if (p.y < 0 && a.y >= 0 && b.y >= 0) p.y = 0;
   }
   j.x = p.x; j.y = p.y;
+  j.fan = a.fan;           // fantôme : x est alors compté depuis le bord gauche de l'écran
   j.dir = a.dir; j.marche = a.marche; j.baisse = a.baisse;
 }
 
@@ -567,6 +576,8 @@ function lancerJeu(nom, tete) {
     h: performance.now(),
     vies: VIES_MAX, score: 0, elimine: false,
     invincibleJusqua: 0, prochainTir: 0, recharge: CADENCES_TIR_MS[0],
+    fan: null,            // mon fantôme : { x (à l'écran), y, vx, vy, charge (heure de l'appui) }
+    prochainSort: 0, inverseJusqua: 0,
     potions: 0,           // potions bues dans cette partie (0 à POTIONS_MAX)
     pret: false,          // salle d'attente : prêt à lancer la partie
     spectateur: false,    // arrivé pendant une partie : on regarde seulement
@@ -579,6 +590,7 @@ function lancerJeu(nom, tete) {
   const coupsRecus = new Map();      // coup de boss (laser, onde...) -> vies qu'il m'a déjà retirées
   let accroupiVerrouille = false;    // téléphone : ▼ met en mode accroupi jusqu'au prochain appui (ou un saut)
   const sonsJoues = new Set();       // attaques de boss dont on a déjà joué le son
+  let sorts = [];                    // ondes bleues des fantômes : { cle, x, y, quand, recu }
   let violettes = [];                // ondes violettes récentes (plateformes effacées)
   prechargerBoss();
   chargerSilhouette(tete);
@@ -594,6 +606,7 @@ function lancerJeu(nom, tete) {
     accroupiVerrouille = false;
     moi.invincibleJusqua = monde.phase === "jeu" ? performance.now() + INVINCIBLE_MS : 0;
     moi.prochainTir = 0; moi.potions = 0;
+    moi.fan = null; moi.prochainSort = 0; moi.inverseJusqua = 0;
   }
   reinitialiserMoi(false);
 
@@ -615,7 +628,7 @@ function lancerJeu(nom, tete) {
     monde.finDepuis = null;
     monde.tousPretsDepuis = null;
     classement = null;
-    balles = []; eclats = [];
+    balles = []; eclats = []; sorts = [];
     tirsEncaisses.clear();
     reinitialiserMoi(!participant);
   }
@@ -638,11 +651,13 @@ function lancerJeu(nom, tete) {
     // Heure de la dernière mise à jour de la position ; si l'animation est en pause
     // (onglet en arrière-plan), on ne bouge pas, donc l'heure actuelle convient.
     const h = maintenant - moi.h < 50 ? moi.h : maintenant;
+    const p = moi.fan || moi;
     return {
       id: moi.id, nom: moi.nom, tete: moi.tete, c: moi.couleur,
       h: Math.round(h),
-      x: Math.round(moi.x * 10) / 10, y: Math.round(moi.y * 10) / 10,
-      vx: Math.round(moi.vx), vy: Math.round(moi.vy),
+      x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10,
+      vx: Math.round(p.vx), vy: Math.round(p.vy),
+      fan: !!moi.fan, ch: !!(moi.fan && moi.fan.charge), rev: maintenant < moi.inverseJusqua,
       dir: moi.dir, marche: moi.marche, baisse: moi.baisse, sol: moi.sol,
       vies: moi.vies, score: moi.score, elim: moi.elimine,
       inv: maintenant < moi.invincibleJusqua, pot: moi.potions,
@@ -744,6 +759,12 @@ function lancerJeu(nom, tete) {
       return;
     }
 
+    if (m.t === "sort") {
+      // le sort d'un fantôme vient de partir
+      if (m.s === monde.graine && [m.x, m.y, m.quand].every(Number.isFinite)) lancerOnde({ cle: m.id + ":" + m.quand, x: m.x, y: m.y, quand: m.quand });
+      return;
+    }
+
     if (m.t === "tir") {
       if (m.s !== monde.graine || typeof m.h !== "number") return;
       const j = autres.get(m.id);
@@ -767,6 +788,8 @@ function lancerJeu(nom, tete) {
     j.score = Math.max(0, m.score | 0);
     j.elimine = !!m.elim;
     j.inv = !!m.inv;
+    j.inverse = !!m.rev;
+    j.charge = m.ch ? j.charge || recu : 0;   // fantôme en train de lancer son sort (depuis quand)
     j.potions = Math.max(0, Math.min(POTIONS_MAX, m.pot | 0));
     j.graine = m.s;
     j.pret = !!m.pret;
@@ -783,7 +806,7 @@ function lancerJeu(nom, tete) {
     const dernier = j.historique[j.historique.length - 1];
     if (!dernier || m.h > dernier.h) {
       j.historique.push({
-        h: m.h, x: m.x, y: m.y || 0, vx: m.vx || 0, vy: m.vy || 0, sol: !!m.sol,
+        h: m.h, x: m.x, y: m.y || 0, vx: m.vx || 0, vy: m.vy || 0, sol: !!m.sol, fan: !!m.fan,
         dir: m.dir, marche: m.marche, baisse: !!m.baisse,
       });
       while (j.historique.length > 2 && j.historique[1].h < m.h - 1000) j.historique.shift();
@@ -860,8 +883,13 @@ function lancerJeu(nom, tete) {
   const boutonAccroupi = zoneTactile.querySelector("[data-action=accroupi]");
   boutonAccroupi.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    if (!moi.elimine) accroupiVerrouille = !accroupiVerrouille;
+    // fantôme (descendre) ou flèches inversées (sauter) : il agit tant qu'on le garde appuyé
+    if (moi.fan || performance.now() < moi.inverseJusqua) {
+      try { boutonAccroupi.setPointerCapture(e.pointerId); } catch (err) {}
+      touches.add("arrowdown");
+    } else if (!moi.elimine) accroupiVerrouille = !accroupiVerrouille;
   });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) boutonAccroupi.addEventListener(ev, () => touches.delete("arrowdown"));
   const boutonPret = document.getElementById("bouton-pret");
   boutonPret.addEventListener("pointerdown", (e) => {
     e.preventDefault();
@@ -881,13 +909,25 @@ function lancerJeu(nom, tete) {
       boutonPret.textContent = moi.pret ? "Prêt ✓ (toucher pour annuler)" : "Je suis prêt";
       boutonPret.classList.toggle("pret", moi.pret);
     }
-    boutonTir.classList.toggle("recharge", maintenant < moi.prochainTir);
+    boutonTir.classList.toggle("recharge", maintenant < (moi.fan ? moi.prochainSort : moi.prochainTir));
     boutonAccroupi.classList.toggle("actif", accroupiVerrouille);
   }
 
   // --- Tir ---
+  // Fantôme : le sort charge pendant 3 s, puis une onde bleue part de là où il se trouve
+  function lancerSort(maintenant) {
+    if (classement || moi.fan.charge || maintenant < moi.prochainSort) return;
+    moi.fan.charge = maintenant;
+    moi.prochainSort = maintenant + SORT_RECHARGE_MS;
+  }
+  function lancerOnde(o) {
+    sorts.push({ ...o, recu: performance.now() });
+    glissando("sine", 240, 880, 0.5, 0.12); glissando("triangle", 480, 120, 0.8, 0.08);
+  }
+
   function tirer() {
     const maintenant = performance.now();
+    if (moi.fan) { lancerSort(maintenant); return; }
     if (moi.elimine || maintenant < moi.prochainTir) return;
     moi.recharge = CADENCES_TIR_MS[moi.potions];
     moi.prochainTir = maintenant + moi.recharge;
@@ -1013,6 +1053,35 @@ function lancerJeu(nom, tete) {
     perdreVie(maintenant);
   }
 
+  function fleches() {
+    const une = (...l) => l.some(k => touches.has(k));
+    return { gauche: une("arrowleft", "q", "a"), droite: une("arrowright", "d"), haut: une("arrowup", "z", "w"), bas: une("arrowdown", "s") };
+  }
+
+  // Mon fantôme : il vole librement dans l'écran (et avance avec lui)
+  function bougerFantome(dt, cam, T, maintenant) {
+    const borner = (v, a, b) => Math.max(a, Math.min(b, v));
+    const borneX = (x) => borner(x, 30, VUE_L - 30), borneY = (y) => borner(y, 25, VUE_H - SOL_MARGE - 40);
+    if (!moi.fan) {
+      moi.fan = { x: borneX(moi.x - cam), y: borneY(moi.y + 60), vx: 0, vy: 0, charge: 0 };
+      accroupiVerrouille = false;
+    }
+    const g = moi.fan, f = fleches();
+    let dx = f.droite - f.gauche, dy = f.haut - f.bas;
+    if (dx && dy) { dx *= Math.SQRT1_2; dy *= Math.SQRT1_2; }   // pas plus vite en diagonale
+    const x = borneX(g.x + dx * VITESSE_FANTOME * dt), y = borneY(g.y + dy * VITESSE_FANTOME * dt);
+    g.vx = x === g.x ? 0 : dx * VITESSE_FANTOME; g.vy = y === g.y ? 0 : dy * VITESSE_FANTOME;
+    g.x = x; g.y = y;
+    if (dx) moi.dir = dx < 0 ? -1 : 1;
+    if (g.charge && maintenant - g.charge >= SORT_CHARGE_MS) {
+      g.charge = 0;
+      const o = { x: Math.round(cam + g.x), y: Math.round(g.y), quand: Math.round(T) };
+      lancerOnde({ cle: moi.id + ":" + o.quand, ...o });
+      net.send({ t: "sort", id: moi.id, s: monde.graine, ...o });
+    }
+  }
+  const rayonSort = (o, T) => SORT_RAYON * Math.max(0, Math.min(1, (T - o.quand) / 1000 / SORT_ONDE_S));
+
   // --- Boucle ---
   let avant = performance.now();
 
@@ -1030,12 +1099,12 @@ function lancerJeu(nom, tete) {
 
     if (!moi.elimine) {
       // Commandes
-      let sens = 0;
-      if (touches.has("arrowleft") || touches.has("q") || touches.has("a")) sens -= 1;
-      if (touches.has("arrowright") || touches.has("d")) sens += 1;
-      const haut = touches.has("arrowup") || touches.has("z") || touches.has("w");
+      // (touché par le sort d'un fantôme : gauche/droite et haut/bas sont échangés)
+      const inverse = maintenant < moi.inverseJusqua, f = fleches();
+      const sens = (f.droite - f.gauche) * (inverse ? -1 : 1);
+      const haut = inverse ? f.bas : f.haut;
       if (haut && accroupiVerrouille) accroupiVerrouille = false;   // sauter fait se relever
-      const bas = touches.has("arrowdown") || touches.has("s") || accroupiVerrouille;
+      const bas = (inverse ? f.haut : f.bas) || accroupiVerrouille;
 
       // S'accroupir (au sol ou sur une plateforme : on ne passe pas au travers)
       moi.baisse = bas && moi.sol;
@@ -1078,6 +1147,13 @@ function lancerJeu(nom, tete) {
 
       // Touché par le boss : sa tête, un laser, une onde, une boule de feu
       const zones = zonesJoueur();
+      // Touché par l'onde bleue d'un fantôme : flèches inversées
+      for (const o of sorts) {
+        if (o.touche || !toucheRond(zones, o.x, o.y, rayonSort(o, T))) continue;
+        o.touche = true;
+        moi.inverseJusqua = maintenant + INVERSION_MS;
+        accroupiVerrouille = false;
+      }
       if (boss) {
         const coups = new Map(zones.flatMap(z => coupsBoss(boss, z)).map(c => [c.cle, c]));   // un coup = une seule fois
         for (const c of coups.values()) {
@@ -1133,10 +1209,13 @@ function lancerJeu(nom, tete) {
         }
       }
     }
+    if (moi.elimine && !moi.spectateur && monde.phase === "jeu") bougerFantome(dt, cam, T, maintenant);
+    sorts = sorts.filter(o => maintenant - o.recu < 1000);
     moi.h = maintenant;
 
     // Départ, arrêt, saut, atterrissage, vie perdue... : on prévient tout de suite
-    const intention = [moi.vx, moi.dir, moi.baisse, moi.sol, moi.vies, moi.elimine, moi.score, moi.pret, moi.potions].join("|");
+    const intention = [moi.vx, moi.dir, moi.baisse, moi.sol, moi.vies, moi.elimine, moi.score, moi.pret, moi.potions,
+      maintenant < moi.inverseJusqua, moi.fan && [moi.fan.vx, moi.fan.vy, !!moi.fan.charge]].join("|");
     if (intention !== derniereIntention) {
       derniereIntention = intention;
       envoyer();
@@ -1360,6 +1439,16 @@ function lancerJeu(nom, tete) {
       ctx.fill();
     }
 
+    // Fantômes des joueurs éliminés, et leurs sorts
+    for (const j of autres.values()) {
+      if (j.graine === monde.graine && j.elimine && j.fan) dessinerFantome(j, j.x, j.y, j.charge, 0.2, e, sx, sy, cam, maintenant);
+    }
+    if (moi.fan) dessinerFantome(moi, moi.fan.x, moi.fan.y, moi.fan.charge, 0.34, e, sx, sy, cam, maintenant);
+    for (const o of sorts) {
+      const age = (T - o.quand) / 1000;
+      if (age > 0 && age < SORT_ONDE_S + 0.35) dessinerSort(sx(o.x), sy(o.y), rayonSort(o, T) * e, Math.min(1, (SORT_ONDE_S + 0.35 - age) / 0.35), e);
+    }
+
     // Joueurs : les autres d'abord, moi par-dessus
     for (const j of autres.values()) {
       if (j.graine === monde.graine && !j.elimine) dessinerStickman(j, false, e, sx, sy, maintenant);
@@ -1409,7 +1498,11 @@ function lancerJeu(nom, tete) {
     } else if (moi.spectateur) {
       texte("Partie en cours : tu regardes. Tu joueras à la prochaine !", 150, 22);
     } else if (moi.elimine) {
-      texte("Éliminé ! Tu peux regarder la fin de la partie", 150, 24);
+      const attente = Math.ceil((moi.prochainSort - maintenant) / 1000), bouton = enModeTactile() ? "Touche ✹" : "Espace";
+      texte("Tu es un fantôme ! Vole avec les flèches", 120, 20);
+      texte(moi.fan && moi.fan.charge ? "Le sort se prépare…" : attente > 0 ? "Prochain sort dans " + attente + " s" : bouton + " : lancer un sort", 148, 18, 600, "#2563eb");
+    } else if (maintenant < moi.inverseJusqua) {
+      texte("Flèches inversées ! " + Math.ceil((moi.inverseJusqua - maintenant) / 1000) + " s", 120, 24, 800, "#2563eb");
     }
   }
 
@@ -1481,6 +1574,61 @@ function lancerJeu(nom, tete) {
     ctx.bezierCurveTo(x - t * 1.1, y - t * 0.35, x - t * 0.5, y - t * 1.05, x, y - t * 0.45);
     ctx.bezierCurveTo(x + t * 0.5, y - t * 1.05, x + t * 1.1, y - t * 0.35, x, y + t * 0.35);
     ctx.fill();
+  }
+
+  // Tête teintée en bleu pour le fantôme (préparée une seule fois par photo)
+  const tetesBleues = new Map();
+  function teteBleue(fichier) {
+    const photo = imageTete(fichier);
+    if (!photo) return null;
+    let c = tetesBleues.get(fichier);
+    if (!c) {
+      c = document.createElement("canvas"); c.width = c.height = 256;
+      const x = c.getContext("2d");
+      x.drawImage(photo, 0, 0, 256, 256);
+      x.globalCompositeOperation = "source-atop"; x.fillStyle = "rgba(70, 150, 255, 0.5)"; x.fillRect(0, 0, 256, 256);
+      tetesBleues.set(fichier, c);
+    }
+    return c;
+  }
+  // Fantôme : la tête du joueur avec deux petites ailes, presque transparent. Pendant qu'il
+  // prépare son sort (charge = depuis quand), il bat vite des ailes et un cercle se remplit.
+  function dessinerFantome(j, fx, fy, charge, alpha, e, sx, sy, cam, maintenant) {
+    const R = RAYON_TETE * 0.85 * e, x = sx(cam + fx), y = sy(fy + Math.sin(maintenant / 450) * 5);
+    const k = charge ? Math.min(1, (maintenant - charge) / SORT_CHARGE_MS) : 0;
+    const bat = Math.sin(maintenant / (charge ? 45 : 260)) * (charge ? 0.75 : 0.3);
+    ctx.save();
+    ctx.globalAlpha = charge ? Math.min(0.55, alpha + 0.15) : alpha;
+    ctx.translate(x, y);
+    ctx.lineJoin = "round"; ctx.lineWidth = Math.max(1, 1.5 * e); ctx.strokeStyle = "#2563eb"; ctx.fillStyle = "#bfdbfe";
+    for (const c of [-1, 1]) {
+      ctx.save(); ctx.scale(c, 1); ctx.translate(R * 0.75, R * 0.1); ctx.rotate(-0.25 - bat);
+      ctx.beginPath(); ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(R * 0.7, -R * 1.1, R * 1.6, -R * 0.75);
+      ctx.quadraticCurveTo(R * 1.45, -R * 0.35, R * 1.2, -R * 0.2);
+      ctx.quadraticCurveTo(R * 1.1, R * 0.1, R * 0.8, R * 0.15);
+      ctx.quadraticCurveTo(R * 0.5, R * 0.45, 0, R * 0.35);
+      ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
+    const photo = teteBleue(j.tete);
+    if (photo) {
+      const { taille, cx, cy } = cadrageTete(j.tete), S = taille * R;
+      ctx.save(); if (j.dir < 0) ctx.scale(-1, 1); ctx.drawImage(photo, -cx * S, -cy * S, S, S); ctx.restore();
+    } else { ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    if (charge) {
+      ctx.lineWidth = 3 * e; ctx.beginPath(); ctx.arc(0, 0, R * 2.1, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = "#1d4ed8"; ctx.font = "600 " + Math.max(10, Math.round(12 * e)) + "px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(j.nom, 0, R * 1.5);
+    ctx.restore();
+  }
+  // Onde bleue du sort
+  function dessinerSort(x, y, r, force, e) {
+    ctx.save(); ctx.globalAlpha = force;
+    ctx.fillStyle = "rgba(59, 130, 246, 0.15)"; ctx.strokeStyle = "rgba(59, 130, 246, 0.9)"; ctx.lineWidth = 8 * e;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.8)"; ctx.lineWidth = 2.5 * e; ctx.stroke();
+    ctx.restore();
   }
 
   // Potion : une fiole ronde, au liquide turquoise avec des bulles, centrée en (x, y)
@@ -1653,6 +1801,11 @@ function lancerJeu(nom, tete) {
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
     ctx.fillText(j.nom + (monde.phase === "attente" && j.pret ? " ✓" : ""), teteX, hautTete - 8 * s);
+    // Flèches inversées par un fantôme : un petit signe bleu au-dessus du nom, visible par tous
+    if (estMoi ? maintenant < moi.inverseJusqua : j.inverse) {
+      ctx.save(); ctx.fillStyle = "#2563eb"; ctx.font = "900 " + Math.round(20 * s) + "px system-ui, sans-serif";
+      ctx.fillText("⇄", teteX, hautTete - 24 * s - Math.abs(Math.sin(maintenant / 200)) * 4 * s); ctx.restore();
+    }
     // Potions bues : une petite fiole pour chacune, à côté du nom
     for (let n = 0; n < (j.potions || 0); n++) {
       dessinerPotion(teteX - ctx.measureText(j.nom).width / 2 - (13 + n * 14) * s, hautTete - 16 * s, s * 0.7);
