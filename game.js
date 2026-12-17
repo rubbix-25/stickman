@@ -243,7 +243,8 @@ const monde = {
   detruits: new Map(),    // drones abattus : id -> temps de jeu de la destruction
   coeursPris: new Set(),  // cœurs ramassés
   morts: new Map(),       // boss n° k -> temps de jeu où il a été vaincu
-  degats: new Map(),      // boss n° k -> nombre de tirs reçus
+  degats: new Map(),      // tête de boss (cleVie) -> nombre de tirs reçus
+  tetesMortes: new Map(), // tête de dragon (cleVie) -> temps de jeu où elle a été tuée
   finDepuis: null,        // depuis quand tout le monde est éliminé
   tousPretsDepuis: null,  // salle d'attente : depuis quand tout le monde est prêt
 };
@@ -558,6 +559,7 @@ function lancerJeu(nom, tete) {
     monde.coeursPris.clear();
     monde.morts.clear();
     monde.degats.clear();
+    monde.tetesMortes.clear();
     coupsRecus.clear(); sonsJoues.clear();
     monde.finDepuis = null;
     monde.tousPretsDepuis = null;
@@ -643,6 +645,7 @@ function lancerJeu(nom, tete) {
       for (const [k, quand] of m.morts || []) {
         if (typeof quand === "number" && (!monde.morts.has(k | 0) || quand < monde.morts.get(k | 0))) monde.morts.set(k | 0, quand);
       }
+      for (const [c, quand] of m.tetesMortes || []) if (typeof quand === "number" && !monde.tetesMortes.has(c | 0)) monde.tetesMortes.set(c | 0, quand);
       for (const [k, n] of m.degats || []) monde.degats.set(k | 0, Math.max(monde.degats.get(k | 0) || 0, n | 0));
       return;
     }
@@ -650,9 +653,8 @@ function lancerJeu(nom, tete) {
     if (m.t === "boss") {
       // un autre joueur a touché le boss n° k
       if (m.s !== monde.graine) return;
-      const k = m.k | 0;
-      monde.degats.set(k, (monde.degats.get(k) || 0) + 1);
-      if (monde.degats.get(k) >= BOSS_VIES && !monde.morts.has(k)) bossVaincu(k, tMonde(), false);
+      const quand = typeof m.quand === "number" ? m.quand : tMonde();
+      blesserBoss(m.k | 0, Math.max(0, Math.min(2, m.i | 0)), quand, false);
       return;
     }
 
@@ -749,6 +751,7 @@ function lancerJeu(nom, tete) {
         encaisses: [...tirsEncaisses].filter(recent),
         morts: [...monde.morts].map(([k, quand]) => [k, Math.round(quand)]),
         degats: [...monde.degats],
+        tetesMortes: [...monde.tetesMortes].map(([c, quand]) => [c, Math.round(quand)]),
       });
     }
   });
@@ -852,12 +855,25 @@ function lancerJeu(nom, tete) {
   }
 
   // Le boss n° k est vaincu (au temps de jeu "quand") : il explose et l'écran repart
+  // Un tir (de moi ou d'un autre) a touché la tête i du boss k
+  function blesserBoss(k, i, quand, parMoi) {
+    const c = cleVie(k, i);
+    monde.degats.set(c, (monde.degats.get(c) || 0) + 1);
+    if (monde.morts.has(k)) return;
+    if (viesTete(k, i) === 0 && planBoss(k).type === "C" && !monde.tetesMortes.has(c)) {
+      const b = etatBoss(quand), g = b && b.k === k && b.tetes.find(o => o.i === i);
+      monde.tetesMortes.set(c, quand);
+      if (g) exploserTete(g);
+    }
+    if (bossBattu(k)) bossVaincu(k, quand, parMoi);
+  }
+  function exploserTete(g) {
+    for (let n = 0; n < 6; n++) exploser({ x: g.cx + (Math.random() - 0.5) * g.rx, y: g.cy + (Math.random() - 0.5) * g.ry }, 20, 2);
+  }
   function bossVaincu(k, quand, parMoi) {
     const b = etatBoss(quand);
     monde.morts.set(k, quand);
-    for (const g of b && b.k === k ? b.tetes : []) for (let n = 0; n < 6; n++) {
-      exploser({ x: g.cx + (Math.random() - 0.5) * g.rx, y: g.cy + (Math.random() - 0.5) * g.ry }, 20, 2);
-    }
+    if (b && b.k === k) [...b.tetes, ...(b.corps ? [b.corps] : [])].forEach(exploserTete);
     if (parMoi) net.send({ t: "bossMort", id: moi.id, s: monde.graine, k, quand: Math.round(quand) });
   }
 
@@ -1058,15 +1074,15 @@ function lancerJeu(nom, tete) {
       if (age > DUREE_BALLE_MS) return false;
       b.age = age;
       b.px = b.x + b.dir * VITESSE_BALLE * Math.max(0, age) / 1000;
-      // Une balle qui atteint le visage du boss s'y arrête (pour mes balles : -1 vie au boss)
-      if (boss && age >= 0 && toucheBoss(boss, b.px, b.y)) {
+      // Une balle qui atteint le boss s'y arrête (pour mes balles : -1 vie à la tête touchée)
+      const cible = boss && age >= 0 ? toucheBoss(boss, b.px, b.y) : null;
+      if (cible !== null) {
         const k = boss.k;
-        if (b.local && !monde.morts.has(k)) {
-          monde.degats.set(k, (monde.degats.get(k) || 0) + 1);
+        if (b.local && cible >= 0 && !monde.morts.has(k) && viesTete(k, cible) > 0) {
           moi.score += 1;
           exploser({ x: b.px, y: b.y }, 5, 0.6);
-          net.send({ t: "boss", id: moi.id, s: monde.graine, k });
-          if (monde.degats.get(k) >= BOSS_VIES) bossVaincu(k, T, true);
+          net.send({ t: "boss", id: moi.id, s: monde.graine, k, i: cible, quand: Math.round(T) });
+          blesserBoss(k, cible, T, true);
         }
         return false;
       }

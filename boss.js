@@ -14,7 +14,7 @@
 // et leurs rôles). Sans photos (lien sans code), on dessine un visage simple.
 // ====================================================================
 
-const BOSS_VIES = 3;                   // nombre de tirs pour battre un boss
+const BOSS_VIES = 3;                   // nombre de tirs pour battre un boss (type C : pour chaque tête)
 const BOSS_PREMIER_S = 10;             // (réglage de test) le premier arrive 10 s après le début
 const BOSS_DELAI_S = 10;               // (réglage de test) puis 10 s après chaque victoire
 const BOSS_ARRIVEE_S = 1.5;            // types A et C : ils glissent depuis la droite
@@ -60,7 +60,7 @@ const VISAGE_DEFAUT = {
   bouche: { x: 0.5, y: 0.72, l: 0.26, h: 0.06 },
   haut: 0.14, bas: 0.9, gauche: 0.16, droite: 0.84, peau: "#e2b48a",
 };
-const RIRE_PAS_S = 0.28;                // une syllabe toutes les 0,28 s (texte et son)
+const RIRE_PAS_S = 0.28;                // une syllabe toutes les 0,28 s 
 const RIRES = { ha: "HA HA HA HA", he: "HE HE HE HE", ho: "HO HO HO HO" };
 
 // ---------- Les personnes ----------
@@ -119,27 +119,37 @@ function planBoss(k) {
 const tirage = (n, ...graine) => Math.floor(aleatoire(hachage(monde.graine, ...graine))() * n);
 const choisir = (liste, ...graine) => liste[tirage(liste.length, ...graine)];
 
-// L'image d'une personne pour un rôle ; à défaut, n'importe laquelle
-function imageRole(p, role, ...graine) {
-  if (!p) return null;
-  const l = p.roles[role] && p.roles[role].length ? p.roles[role] : (p.repos.length ? p.repos : p.images.map((_, i) => i));
-  return p.images[choisir(l, ...graine)];
+// Pour un boss donné, chaque personne n'utilise que 3 de ses photos, tirées au sort :
+// une pour attaquer, une pour rire, et une autre.
+function trio(p, k) {
+  if (!p) return { attaque: null, rire: null, autre: null };
+  const toutes = p.images.map((_, i) => i), pris = [], qui = equipeBoss.indexOf(p);
+  const tirer = (liste, n) => {
+    let l = liste.filter(i => !pris.includes(i));
+    if (!l.length) l = toutes.filter(i => !pris.includes(i));
+    if (!l.length) l = toutes;
+    const i = choisir(l, k, qui, n, 60); pris.push(i);
+    return p.images[i];
+  };
+  const r = p.roles;
+  return { attaque: tirer([...new Set([...r.yeux, ...r.bouche])], 0), rire: tirer([...new Set([...r.ha, ...r.he, ...r.ho])], 1), autre: tirer(toutes, 2) };
 }
 // Entre deux attaques : une fois sur deux il rit, sinon il change de tête
 function expression(p, t, a, b) {
-  const n = Math.floor(t / EXPRESSION_S), dans = t - n * EXPRESSION_S;
+  const n = Math.floor(t / EXPRESSION_S), dans = t - n * EXPRESSION_S, x = trio(p, a);
   if (tirage(2, a, b, n, 61) === 0) {
     const rire = ["ha", "he", "ho"][tirage(3, a, b, n, 62)];
-    return { image: imageRole(p, rire, a, b, n, 63), rire: RIRES[rire], cleRire: "rire" + a + ":" + b + ":" + n, dans, duree: EXPRESSION_S,
+    return { image: x.rire, rire: RIRES[rire], dans, duree: EXPRESSION_S,
              ouverture: dans < EXPRESSION_S - 0.3 ? 0.15 + 0.6 * Math.abs(Math.sin(dans * 8)) : 0 };
   }
-  let image = null;
-  if (p) {
-    const l = p.repos.length ? p.repos : p.images.map((_, i) => i);
-    image = p.images[l[(tirage(l.length, a, b, 64) + n) % l.length]];   // chacune son tour
-  }
-  return { image, dans, ouverture: 0 };
+  return { image: n % 2 ? x.attaque : x.autre, dans, ouverture: 0 };
 }
+
+// ---------- Vies ----------
+// Les dégâts sont comptés par tête : numéro de boss x 3 + numéro de tête (0 pour A et B)
+const cleVie = (k, i) => k * 3 + i;
+const viesTete = (k, i) => Math.max(0, BOSS_VIES - (monde.degats.get(cleVie(k, i)) || 0));
+const bossBattu = k => (planBoss(k).type === "C" ? [0, 1, 2] : [0]).every(i => viesTete(k, i) === 0);
 
 // ---------- Où en est-on des boss au temps de jeu T ? ----------
 // La fin d'un combat dépend des joueurs : elle est connue par le message "boss vaincu".
@@ -179,7 +189,7 @@ const centreVisage = [v => (v.gauche + v.droite) / 2, v => (v.haut + v.bas) / 2]
 function etatBoss(T, infos = infosBoss(T)) {
   if (infos.combat < 0) return null;
   const k = infos.combat, t = (T - infos.debut) / 1000, plan = planBoss(k);
-  const b = { k, t, T, cam: infos.cam, type: plan.type, tetes: [], ondes: [], boules: [], laser: null, corps: null };
+  const b = { k, t, T, cam: infos.cam, type: plan.type, tetes: [], cous: [], ondes: [], boules: [], laser: null, corps: null };
   ({ A: etatA, B: etatB, C: etatC })[plan.type](b, plan.qui, infos);
   return b;
 }
@@ -195,7 +205,7 @@ function attaqueA(k, t) {
 function etatA(b, [p]) {
   const att = attaqueA(b.k, b.t);
   const ex = att
-    ? { image: imageRole(p, att.source, b.k, att.j, 60), dans: att.t,
+    ? { image: trio(p, b.k).attaque, dans: att.t,
         ouverture: att.source !== "bouche" ? 0 : att.actif ? 1 : 0.45 + 0.55 * Math.abs(Math.sin(att.t * 11)) }
     : expression(p, b.t, b.k, 0);
   const arrivee = Math.min(1, b.t / BOSS_ARRIVEE_S);
@@ -223,8 +233,9 @@ function etatB(b, [p]) {
   const entree = Math.min(1, u / B_GLISSE_S), sortie = Math.max(0, (u - B_GLISSE_S - B_PLACE_S) / B_SORTIE_S);
   const dehors = (1 - entree) ** 3 + sortie ** 3, cote = coin[0] < VUE_L / 2 ? -1 : 1;
   const enPlace = entree >= 1 && sortie <= 0, tRire = u - B_GLISSE_S * 0.6;
-  const g = placerTete(imageRole(p, tire ? "bouche" : rire, b.k, n, 74), B_VISAGE, x + cote * dehors * B_RECUL, y, ...centreVisage);
-  b.tetes.push({ ...g, dans: tire ? u - B_ONDE_A_S : u, rire: RIRES[rire], cleRire: "rire" + b.k + ":b" + n, duree: B_VISIBLE_S - B_SORTIE_S, tRire,
+  const x3 = trio(p, b.k);
+  const g = placerTete(x3[tire ? "attaque" : n % 2 ? "autre" : "rire"], B_VISAGE, x + cote * dehors * B_RECUL, y, ...centreVisage);
+  b.tetes.push({ ...g, dans: tire ? u - B_ONDE_A_S : u, rire: RIRES[rire], duree: B_VISIBLE_S - B_SORTIE_S, tRire,
     ouverture: tire ? 1 : 0.2 + 0.6 * Math.abs(Math.sin(u * 9)), ouvertureMax: B_VISAGE * 0.2, echelle: 1, alpha: 1,
     touchable: dehors < 0.3, blesse: enPlace });
   if (tire && !violette) {
@@ -269,18 +280,24 @@ function etatC(b, qui, infos) {
   b.corps = { cx: b.cam + C_CORPS.x + (1 - Math.min(1, b.t / BOSS_ARRIVEE_S)) * 450, cy: C_CORPS.y, rx: C_CORPS.rx, ry: C_CORPS.ry, touchable: pret, blesse: pret };
   for (let i = 0; i < 3; i++) {
     const pos = teteC(i, b.t, b.cam);
+    // tête tuée : elle disparaît, son cou se rétracte, et elle ne tire plus
+    const mort = monde.tetesMortes.get(cleVie(b.k, i)), tMort = mort === undefined ? Infinity : (mort - infos.debut) / 1000;
+    const vivante = b.t < tMort;
+    b.cous.push({ x: pos.x, y: pos.y, reste: vivante ? 1 : Math.max(0, 1 - (b.t - tMort) / 0.7) });
     // u : temps depuis le dernier tir de cette tête ; elle ouvre la bouche juste avant
     const depuis = b.t - 2.5 - i * C_CADENCE_S / 3, n = Math.floor(depuis / C_CADENCE_S), u = depuis - n * C_CADENCE_S;
     const avant = C_CADENCE_S - u, crache = depuis > -0.6 && (avant < 0.6 || (n >= 0 && u < 0.35));
     const ex = crache
-      ? { image: imageRole(qui[i], "bouche", b.k, i, 80), dans: avant < 0.6 ? 0.6 - avant : 0.6 + u, ouverture: avant < 0.6 ? 1 - avant / 0.6 : 1 - u / 0.35 }
+      ? { image: trio(qui[i], b.k).attaque, dans: avant < 0.6 ? 0.6 - avant : 0.6 + u, ouverture: avant < 0.6 ? 1 - avant / 0.6 : 1 - u / 0.35 }
       : expression(qui[i], b.t + i * 0.7, b.k, i + 1);
-    b.tetes.push({ ...placerTete(ex.image, C_VISAGE, pos.x, pos.y, ...centreVisage), ...ex, ouvertureMax: C_VISAGE * 0.22, echelle: 1, alpha: 1, touchable: pret, blesse: pret, cornes: true });
+    if (vivante) b.tetes.push({ i, ...placerTete(ex.image, C_VISAGE, pos.x, pos.y, ...centreVisage), ...ex, ouvertureMax: C_VISAGE * 0.22, echelle: 1, alpha: 1, touchable: pret, blesse: pret, cornes: true });
     // ses boules encore en vol
     for (let m = n; m >= 0; m--) {
       const age = depuis - m * C_CADENCE_S;
       if (age > C_BOULE_DUREE_S) break;
-      const ts = b.t - age, o = teteC(i, ts, cameraA(infos.debut + ts * 1000));
+      const ts = b.t - age;
+      if (ts > tMort) continue;
+      const o = teteC(i, ts, cameraA(infos.debut + ts * 1000));
       const a = Math.PI + (tirage(1000, b.k, i, m, 81) / 1000 - 0.5) * 2.8;  // ± 80° autour de la gauche
       const boule = { cle: "feu" + b.k + ":" + i + ":" + m, x: o.x - 30 + Math.cos(a) * C_BOULE_VITESSE * age, y: o.y - 35 + Math.sin(a) * C_BOULE_VITESSE * age, a, age };
       if (boule.y > C_BOULE_RAYON * 0.4 && boule.y < VUE_H + 20 && boule.x > b.cam - 40) b.boules.push(boule);
@@ -313,9 +330,12 @@ function coupsBoss(b, j) {
   }
   return coups;
 }
-// Un tir de joueur en (x, y) touche-t-il le boss ?
+// Un tir de joueur en (x, y) touche-t-il le boss ? Renvoie le numéro de la tête touchée,
+// -1 pour le corps du dragon (il arrête les tirs sans rien perdre), ou null.
 function toucheBoss(b, x, y) {
-  return b.tetes.some(o => o.touchable && dansOvale(o, x, y)) || !!(b.corps && b.corps.touchable && dansOvale(b.corps, x, y));
+  const g = b.tetes.find(o => o.touchable && dansOvale(o, x, y));
+  if (g) return g.i || 0;
+  return b.corps && b.corps.touchable && dansOvale(b.corps, x, y) ? -1 : null;
 }
 
 // ---------- Dessin ----------
@@ -459,9 +479,10 @@ function dessinerDragon(b, v) {
   ctx.quadraticCurveTo(X - 10 * e, Y - (255 + bat) * e, X + 40 * e, Y - (340 + bat) * e); ctx.lineTo(X + 60 * e, Y - 90 * e);
   ctx.closePath(); ctx.fill(); ctx.stroke();
   // cous : du corps jusqu'à la nuque de chaque tête
-  b.tetes.forEach((g, i) => {
-    const a = { x: X - (70 - Math.abs(i - 1) * 15) * e, y: Y + [-120, -40, 60][i] * e }, f = { x: sx(g.cx + 14), y: sy(g.cy - 18) };
-    const m1 = { x: a.x - 70 * e, y: a.y + (i - 1) * 45 * e }, m2 = { x: f.x + 95 * e, y: f.y + 45 * e };
+  b.cous.forEach((o, i) => {
+    if (o.reste <= 0) return;
+    const a = { x: X - (70 - Math.abs(i - 1) * 15) * e, y: Y + [-120, -40, 60][i] * e }, f = { x: a.x + (sx(o.x + 14) - a.x) * o.reste, y: a.y + (sy(o.y - 18) - a.y) * o.reste };
+    const m1 = { x: a.x - 70 * e, y: a.y + (i - 1) * 45 * e }, m2 = { x: f.x + 95 * e * o.reste, y: f.y + 45 * e * o.reste };
     const trace = () => { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.bezierCurveTo(m1.x, m1.y, m2.x, m2.y, f.x, f.y); ctx.stroke(); };
     ctx.strokeStyle = "#1b1b1b"; ctx.lineWidth = 56 * e; trace();
     ctx.strokeStyle = VERT; ctx.lineWidth = 48 * e; trace();
@@ -507,7 +528,17 @@ function dessinerFeu(v, f) {
 
 // Barre de vie, en haut à droite de l'écran
 function dessinerVieBoss(b, v) {
-  const { ctx, e, sx, sy } = v, reste = Math.max(0, BOSS_VIES - (monde.degats.get(b.k) || 0));
+  const { ctx, e, sx, sy } = v, reste = viesTete(b.k, 0);
+  if (b.type === "C") {
+    // une barre au-dessus de chaque tête du dragon
+    for (const g of b.tetes) {
+      const l = 110 * e, h = 11 * e, x = sx(g.cx) - l / 2, y = Math.max(sy(VUE_H - SOL_MARGE) + 8 * e, sy(g.cy + g.ry) - 66 * e), n = viesTete(b.k, g.i);
+      ctx.fillStyle = "#1b1b1b"; ctx.fillRect(x - 2 * e, y - 2 * e, l + 4 * e, h + 4 * e);
+      ctx.fillStyle = "#3f3f46"; ctx.fillRect(x, y, l, h);
+      ctx.fillStyle = "#dc2626"; ctx.fillRect(x, y, l * n / BOSS_VIES, h);
+    }
+    return;
+  }
   const l = 280 * e, h = 14 * e, x = sx(b.cam + VUE_L) - l - 12 * e, y = sy(VUE_H - SOL_MARGE - 26);
   ctx.fillStyle = "#1b1b1b"; ctx.fillRect(x - 2 * e, y - 2 * e, l + 4 * e, h + 4 * e);
   ctx.fillStyle = "#3f3f46"; ctx.fillRect(x, y, l, h);
@@ -523,40 +554,7 @@ function dessinerVieBoss(b, v) {
 function sonsBoss(b, violettes, dejaJoues) {
   const jouer = (cle, f) => { if (!dejaJoues.has(cle)) { dejaJoues.add(cle); f(); } };
   if (b && b.laser && b.laser.actif) jouer(b.laser.cle, () => sonLaser(Math.max(0.5, A_ALERTE_S + A_LASER_S - b.laser.t)));
-  if (b) b.tetes.forEach((g, i) => {
-    const t = g.tRire ?? g.dans;
-    // voix très grave pour le géant, plus aiguë pour les petites têtes
-    if (g.rire && t >= 0) jouer(g.cleRire, () => sonRire(g.rire.slice(0, 2).toLowerCase(),
-      b.type === "A" ? 92 : b.type === "B" ? 165 : [105, 128, 150][i], b.type === "C" ? 0.6 : 1, t));
-  });
   if (b) for (const o of b.ondes) jouer(o.cle, () => glissando("sine", 520, 90, 0.7, 0.16));
   if (b) for (const f of b.boules) if (f.age < 0.5) jouer(f.cle, () => glissando("sawtooth", 190, 45, 0.45, 0.07));
   for (const o of violettes) if (o.r < 400) jouer(o.cle, () => { glissando("sine", 900, 60, 1.4, 0.18); glissando("triangle", 450, 30, 1.6, 0.14); });
-}
-
-// Rire synthétisé, calé sur les syllabes affichées : une voix (dents de scie) et un souffle
-// pour le "h", passés dans trois filtres qui donnent la couleur de la voyelle.
-const VOYELLES = { ha: [[760, 1], [1250, 0.6], [2600, 0.25]], he: [[480, 1], [1900, 0.55], [2550, 0.3]], ho: [[430, 1], [800, 0.7], [2400, 0.1]] };
-function sonRire(voyelle, hauteur, volume, dejaPasse = 0, ac = audio) {
-  if (!ac) return;
-  const t0 = ac.currentTime + 0.01 - dejaPasse;
-  const voix = ac.createGain(), souffle = ac.createGain(), sortie = ac.createGain(), fin = t0 + 4 * RIRE_PAS_S + 0.1;
-  if (fin <= ac.currentTime + 0.1) return;
-  voix.gain.value = 0; souffle.gain.value = 0; sortie.gain.value = volume * (voyelle === "ha" ? 1.3 : 0.9); sortie.connect(ac.destination);
-  for (const [f, force] of VOYELLES[voyelle]) {
-    const filtre = ac.createBiquadFilter(), g = ac.createGain();
-    filtre.type = "bandpass"; filtre.frequency.value = f; filtre.Q.value = f / 130; g.gain.value = force;
-    voix.connect(filtre); souffle.connect(filtre); filtre.connect(g).connect(sortie);
-  }
-  const cordes = [1, 1.012].map(x => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = hauteur * x; o.connect(voix); o.start(); o.stop(fin); return [o, x]; });
-  const tampon = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.3), ac.sampleRate), d = tampon.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const bruit = ac.createBufferSource(); bruit.buffer = tampon; bruit.loop = true; bruit.connect(souffle); bruit.start(); bruit.stop(fin);
-  for (let i = 0; i < 4; i++) {
-    const t = t0 + i * RIRE_PAS_S, f = hauteur * [1.25, 1.15, 1.05, 0.92][i];   // le rire descend
-    if (t < ac.currentTime) continue;
-    souffle.gain.setValueAtTime(0, t); souffle.gain.linearRampToValueAtTime(0.5, t + 0.025); souffle.gain.linearRampToValueAtTime(0.03, t + 0.08); souffle.gain.linearRampToValueAtTime(0, t + 0.24);
-    voix.gain.setValueAtTime(0, t + 0.04); voix.gain.linearRampToValueAtTime(0.5, t + 0.075); voix.gain.setValueAtTime(0.5, t + 0.15); voix.gain.linearRampToValueAtTime(0, t + 0.25);
-    for (const [o, x] of cordes) { o.frequency.setValueAtTime(f * 1.12 * x, t + 0.04); o.frequency.exponentialRampToValueAtTime(f * 0.85 * x, t + 0.25); }
-  }
 }
