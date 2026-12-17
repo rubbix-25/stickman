@@ -15,7 +15,7 @@
 // ====================================================================
 
 const BOSS_VIES = 3;                   // nombre de tirs pour battre un boss
-const BOSS_PREMIER_TRONCON = 4;        // le premier arrive quand le 4e tronçon entre à l'écran
+const BOSS_PREMIER_S = 10;             // (réglage de test) le premier arrive 10 s après le début
 const BOSS_DELAI_S = 10;               // (réglage de test) puis 10 s après chaque victoire
 const BOSS_ARRIVEE_S = 1.5;            // types A et C : ils glissent depuis la droite
 
@@ -147,7 +147,7 @@ function infosBoss(T) {
   const cam = cameraA(T);
   if (monde.phase !== "jeu") return { cam, combat: -1 };
   let depuis = 0;   // référence pour la barre de temps (début de partie ou dernière victoire)
-  let debut = ((BOSS_PREMIER_TRONCON - 1) * TRONCON - VUE_L) / DEFILEMENT * 1000;
+  let debut = BOSS_PREMIER_S * 1000;
   for (let k = 0; ; k++) {
     if (T < debut) return { cam, combat: -1, prochain: k, depuis, arrivee: debut };
     const fin = monde.morts.get(k);
@@ -237,7 +237,7 @@ function etatB(b, [p]) {
 function ondesViolettes(T) {
   const l = [];
   if (monde.phase !== "jeu") return l;
-  let debut = ((BOSS_PREMIER_TRONCON - 1) * TRONCON - VUE_L) / DEFILEMENT * 1000;
+  let debut = BOSS_PREMIER_S * 1000;
   for (let k = 0; T >= debut; k++) {
     const fin = monde.morts.get(k) ?? Infinity;
     if (planBoss(k).type === "B") {
