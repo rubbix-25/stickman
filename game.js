@@ -29,15 +29,20 @@ const VITESSE_ACCROUPI = 120;   // plus lent quand on est accroupi
 const IMPULSION_SAUT = 900;     // saut (hauteur max ≈ 900² / (2 × 1700) ≈ 238 ;
                                 // les plateformes sont espacées de 90 en hauteur)
 const GRAVITE = 1700;
-const HAUTEUR_DEBOUT = 80;      // taille du joueur pour les collisions
+const HAUTEUR_DEBOUT = 80;      // taille du corps pour les collisions (la tête est à part)
 const HAUTEUR_ACCROUPI = 28;
 
 const VIES_MAX = 3;
 const INVINCIBLE_MS = 2000;     // après avoir été touché
 const CADENCE_TIR_MS = 2000;    // un tir toutes les 2 s
+const CADENCE_POTION_MS = 1000;  // avec la potion (valeur provisoire)
+const DUREE_POTION_MS = 15000;  // durée de l'effet de la potion (valeur provisoire)
 const VITESSE_BALLE = 650;
 const DUREE_BALLE_MS = 1500;
-const RAYON_DRONE = 18;
+const RAYON_DRONE = 18;         // pour mes tirs
+// Ce qui blesse dans un drone, d'après son dessin : les hélices, puis le corps et les pattes
+const ZONES_DRONE = [{ x0: -31, x1: 31, y0: -2, y1: 8 }, { x0: -10, x1: 10, y0: -9, y1: 6 }];
+const RAYON_TETE = 24;          // la photo est mise à l'échelle d'après ce rayon
 const VITESSE_BALLE_DRONE = 220;       // balles des drones violets (lentes : on peut les esquiver)
 const CADENCE_DRONE_S = 1.5;           // un tir de drone violet toutes les 1,5 s
 const DUREE_BALLE_DRONE_S = 6;
@@ -148,6 +153,38 @@ function imageTete(fichier) {
   return img.complete && img.naturalWidth ? img : null;
 }
 
+// Contour grossier d'une tête : des bandes horizontales { haut, bas, gauche, droite } (de
+// 0 à 1 dans l'image) qui suivent la partie visible de la photo, cheveux et chapeau compris.
+const BANDES_TETE = 12;
+let silhouette = null;          // celle de ma tête (null : pas de photo, on prend un rond)
+async function chargerSilhouette(fichier) {
+  silhouette = null;
+  const infos = tetesDispo.get(fichier);
+  if (!infos) return;
+  try {
+    const r = await fetch(BASE_TETES + encodeURIComponent(fichier) + "?v=" + encodeURIComponent(infos.v));
+    if (!r.ok) return;
+    const img = await createImageBitmap(await r.blob()), n = BANDES_TETE * 6;
+    const c = document.createElement("canvas"); c.width = c.height = n;
+    const x = c.getContext("2d"); x.drawImage(img, 0, 0, n, n);
+    const px = x.getImageData(0, 0, n, n).data, bandes = [];
+    for (let b = 0; b < BANDES_TETE; b++) {
+      const y = b * 6 + 3;      // la ligne du milieu de la bande
+      let g = -1, d = -1;
+      for (let i = 0; i < n; i++) if (px[(y * n + i) * 4 + 3] > 128) { if (g < 0) g = i; d = i + 1; }
+      if (g >= 0) bandes.push({ haut: b / BANDES_TETE, bas: (b + 1) / BANDES_TETE, gauche: g / n, droite: d / n });
+    }
+    if (bandes.length) silhouette = bandes;
+  } catch (e) {}
+}
+// Taille et centre d'une photo de tête, en rayons de tête : toutes les photos sont mises à la
+// même échelle de VISAGE (largeur d'une joue à l'autre) et centrées sur le visage.
+function cadrageTete(fichier) {
+  const v = (tetesDispo.get(fichier) || {}).visage;
+  if (!v) return { taille: 3.4, cx: 0.5, cy: 0.62 };   // (photo sans repères : ancien réglage)
+  return { taille: LARGEUR_VISAGE / Math.max(0.2, v.droite - v.gauche), cx: (v.gauche + v.droite) / 2, cy: (v.haut + v.bas) / 2 };
+}
+
 // Repères du visage (yeux, bouche...) trouvés par l'outil d'extraction, vérifiés
 function visageValide(v) {
   const n = (x) => typeof x === "number" && x >= 0 && x <= 1;
@@ -241,7 +278,7 @@ const monde = {
   decalage: 0,            // temps de jeu = performance.now() + decalage
   troncons: new Map(),
   detruits: new Map(),    // drones abattus : id -> temps de jeu de la destruction
-  coeursPris: new Set(),  // cœurs ramassés
+  coeursPris: new Set(),  // cœurs ("c...") et potions ("p...") ramassés
   morts: new Map(),       // boss n° k -> temps de jeu où il a été vaincu
   degats: new Map(),      // tête de boss (cleVie) -> nombre de tirs reçus
   tetesMortes: new Map(), // tête de dragon (cleVie) -> temps de jeu où elle a été tuée
@@ -280,12 +317,15 @@ function troncon(i) {
   return t;
 }
 
+// En local seulement, pour tester : &potion=oui en met une dans chaque tronçon
+const potionForcee = () => EN_LOCAL && params.get("potion") === "oui";
+
 function genererTroncon(i) {
   if (monde.phase === "attente") {
     // chaque plateforme est rangée dans le tronçon où elle commence (les collisions ne
     // regardent que les tronçons proches du joueur)
     const plateformes = PLATEFORMES_SALLE.filter(p => Math.floor(p.x / TRONCON) === i);
-    return { plateformes, drones: [], coeur: null, trous: [] };
+    return { plateformes, drones: [], coeur: null, potion: null, trous: [] };
   }
   const debut = i * TRONCON;
   const r = aleatoire(hachage(monde.graine, i, 7));
@@ -332,6 +372,15 @@ function genererTroncon(i) {
     coeur = { id: "c" + i, x: p ? p.x + p.w / 2 : debut + TRONCON / 2, y: (p ? p.y : 0) + 28 };
   }
 
+  // Une potion, aussi rare qu'un cœur, sur une autre plateforme (tirage à part)
+  let potion = null;
+  const rp = aleatoire(hachage(monde.graine, i, 11));
+  if (potionForcee() ? i >= 1 : i >= 4 && rp() < 0.18) {
+    const libres = plateformes.filter(p => !coeur || p.x + p.w / 2 !== coeur.x);
+    const p = libres.length ? libres[Math.floor(rp() * libres.length)] : null;
+    potion = { id: "p" + i, x: p ? p.x + p.w / 2 : debut + TRONCON / 2 + 60, y: (p ? p.y : 0) + 28 };
+  }
+
   // Un trou dans le sol de temps en temps (assez étroit pour être sauté :
   // un saut couvre environ 300 unités en largeur)
   const trous = [];
@@ -339,7 +388,7 @@ function genererTroncon(i) {
     const w = 70 + r() * 50;
     trous.push({ x: debut + 60 + r() * (TRONCON - w - 120), w });
   }
-  return { plateformes, drones, coeur, trous };
+  return { plateformes, drones, coeur, potion, trous };
 }
 
 // Le sol est-il troué sous cette position ?
@@ -517,7 +566,8 @@ function lancerJeu(nom, tete) {
     marche: false, baisse: false, sol: true, phase: 0,
     h: performance.now(),
     vies: VIES_MAX, score: 0, elimine: false,
-    invincibleJusqua: 0, prochainTir: 0,
+    invincibleJusqua: 0, prochainTir: 0, recharge: CADENCE_TIR_MS,
+    potionJusqua: 0,      // potion : on tire plus vite jusqu'à ce moment
     pret: false,          // salle d'attente : prêt à lancer la partie
     spectateur: false,    // arrivé pendant une partie : on regarde seulement
   };
@@ -531,6 +581,7 @@ function lancerJeu(nom, tete) {
   const sonsJoues = new Set();       // attaques de boss dont on a déjà joué le son
   let violettes = [];                // ondes violettes récentes (plateformes effacées)
   prechargerBoss();
+  chargerSilhouette(tete);
 
   function reinitialiserMoi(spectateur) {
     const cam = cameraA(tMonde());
@@ -542,7 +593,7 @@ function lancerJeu(nom, tete) {
     moi.pret = false;
     accroupiVerrouille = false;
     moi.invincibleJusqua = monde.phase === "jeu" ? performance.now() + INVINCIBLE_MS : 0;
-    moi.prochainTir = 0;
+    moi.prochainTir = 0; moi.potionJusqua = 0;
   }
   reinitialiserMoi(false);
 
@@ -594,7 +645,7 @@ function lancerJeu(nom, tete) {
       vx: Math.round(moi.vx), vy: Math.round(moi.vy),
       dir: moi.dir, marche: moi.marche, baisse: moi.baisse, sol: moi.sol,
       vies: moi.vies, score: moi.score, elim: moi.elimine,
-      inv: maintenant < moi.invincibleJusqua,
+      inv: maintenant < moi.invincibleJusqua, pot: maintenant < moi.potionJusqua,
       pret: moi.pret, spect: moi.spectateur,
       s: monde.graine, n: monde.partie, T: Math.round(h + monde.decalage),
       ph: monde.phase, o: monde.origine,
@@ -697,7 +748,7 @@ function lancerJeu(nom, tete) {
       if (m.s !== monde.graine || typeof m.h !== "number") return;
       const j = autres.get(m.id);
       balles.push({ proprio: m.id, local: false, x: +m.x, y: +m.y, dir: m.dir < 0 ? -1 : 1, h: m.h, couleur: j ? j.couleur : "#1b1b1b", recu });
-      if (j) j.dernierTir = m.h; // pour afficher sa barre de recharge
+      if (j) { j.dernierTir = m.h; j.recharge = m.r === CADENCE_POTION_MS ? CADENCE_POTION_MS : CADENCE_TIR_MS; } // pour sa barre de recharge
       sonTir(0.5);
       return;
     }
@@ -716,6 +767,7 @@ function lancerJeu(nom, tete) {
     j.score = Math.max(0, m.score | 0);
     j.elimine = !!m.elim;
     j.inv = !!m.inv;
+    j.potion = !!m.pot;
     j.graine = m.s;
     j.pret = !!m.pret;
     j.spectateur = !!m.spect;
@@ -743,7 +795,7 @@ function lancerJeu(nom, tete) {
     if (m.t === "salut") {
       net.send({ t: "etat", ...etat() });
       const premier = Math.floor(cameraA(tMonde()) / TRONCON) - 1;
-      const recent = (id) => parseInt(String(id).replace(/^c/, ""), 10) >= premier;
+      const recent = (id) => parseInt(String(id).replace(/^[cp]/, ""), 10) >= premier;
       net.send({
         t: "monde", id: moi.id, s: monde.graine,
         detruits: [...monde.detruits].filter(([id]) => recent(id)).map(([id, quand]) => [id, Math.round(quand)]),
@@ -837,13 +889,14 @@ function lancerJeu(nom, tete) {
   function tirer() {
     const maintenant = performance.now();
     if (moi.elimine || maintenant < moi.prochainTir) return;
-    moi.prochainTir = maintenant + CADENCE_TIR_MS;
+    moi.recharge = maintenant < moi.potionJusqua ? CADENCE_POTION_MS : CADENCE_TIR_MS;
+    moi.prochainTir = maintenant + moi.recharge;
     const b = {
       proprio: moi.id, local: true, dir: moi.dir, h: maintenant, couleur: moi.couleur,
       x: moi.x + moi.dir * 32, y: moi.y + (moi.baisse ? 8 : 52),
     };
     balles.push(b);
-    net.send({ t: "tir", id: moi.id, s: monde.graine, x: Math.round(b.x), y: Math.round(b.y), dir: b.dir, h: Math.round(maintenant) });
+    net.send({ t: "tir", id: moi.id, s: monde.graine, x: Math.round(b.x), y: Math.round(b.y), dir: b.dir, h: Math.round(maintenant), r: moi.recharge });
     sonTir(1);
   }
 
@@ -916,11 +969,33 @@ function lancerJeu(nom, tete) {
     return null;
   }
 
-  function toucheJoueur(cx, cy, r) {
-    const haut = moi.baisse ? HAUTEUR_ACCROUPI : HAUTEUR_DEBOUT;
-    const px = Math.max(moi.x - 12, Math.min(cx, moi.x + 12));
-    const py = Math.max(moi.y, Math.min(cy, moi.y + haut));
-    return (cx - px) ** 2 + (cy - py) ** 2 < r * r;
+  // Les zones où je peux être blessé, en rectangles { x0, x1, y0, y1 } : le corps, et des
+  // bandes qui suivent le contour de la tête telle qu'elle est dessinée.
+  function zoneCorps() {
+    return { x0: moi.x - 12, x1: moi.x + 12, y0: moi.y, y1: moi.y + (moi.baisse ? HAUTEUR_ACCROUPI : HAUTEUR_DEBOUT) };
+  }
+  function zonesJoueur() {
+    const d = moi.dir < 0 ? -1 : 1, R = RAYON_TETE;
+    const tx = moi.baisse ? moi.x + d * (6 + R) : moi.x, ty = moi.y + (moi.baisse ? R + 2 : 64 + R);
+    const zones = [zoneCorps()];
+    if (silhouette) {
+      const { taille, cx, cy } = cadrageTete(moi.tete), S = taille * R;
+      for (const b of silhouette) {
+        const a = tx + d * (b.gauche - cx) * S, c = tx + d * (b.droite - cx) * S;
+        zones.push({ x0: Math.min(a, c), x1: Math.max(a, c), y0: ty + (cy - b.bas) * S, y1: ty + (cy - b.haut) * S });
+      }
+    } else for (let k = -3; k < 3; k++) {   // tête classique : un rond
+      const l = Math.sqrt(1 - ((k + 0.5) / 3) ** 2) * R;
+      zones.push({ x0: tx - l, x1: tx + l, y0: ty + k / 3 * R, y1: ty + (k + 1) / 3 * R });
+    }
+    return zones;
+  }
+  // Un rond de rayon r touche-t-il une de ces zones ?
+  function toucheRond(zones, cx, cy, r) {
+    return zones.some(z => (cx - Math.max(z.x0, Math.min(cx, z.x1))) ** 2 + (cy - Math.max(z.y0, Math.min(cy, z.y1))) ** 2 < r * r);
+  }
+  function toucheDrone(zones, p) {
+    return zones.some(z => ZONES_DRONE.some(d => z.x0 < p.x + d.x1 && z.x1 > p.x + d.x0 && z.y0 < p.y + d.y1 && z.y1 > p.y + d.y0));
   }
 
   // Je perds une vie (sauf pendant l'invincibilité qui suit un coup)
@@ -1002,9 +1077,10 @@ function lancerJeu(nom, tete) {
       }
 
       // Touché par le boss : sa tête, un laser, une onde, une boule de feu
+      const zones = zonesJoueur();
       if (boss) {
-        const j = { x0: moi.x - 12, x1: moi.x + 12, y0: moi.y, y1: moi.y + (moi.baisse ? HAUTEUR_ACCROUPI : HAUTEUR_DEBOUT) };
-        for (const c of coupsBoss(boss, j)) {
+        const coups = new Map(zones.flatMap(z => coupsBoss(boss, z)).map(c => [c.cle, c]));   // un coup = une seule fois
+        for (const c of coups.values()) {
           if (c.boule) { if (!tirsEncaisses.has(c.cle)) arreterTir(c.cle, maintenant); continue; }
           const deja = coupsRecus.get(c.cle) || 0;
           if (deja < c.max && perdreVie(maintenant)) coupsRecus.set(c.cle, deja + 1);
@@ -1016,8 +1092,7 @@ function lancerJeu(nom, tete) {
         for (const t of tronconsEntre(moi.x - 300, moi.x + 300)) {
           if (t.drones.some(d => {
             if (monde.detruits.has(d.id)) return false;
-            const p = posDrone(d, T);
-            return toucheJoueur(p.x, p.y, RAYON_DRONE);
+            return toucheDrone(zones, posDrone(d, T));
           }) && perdreVie(maintenant)) break;
         }
       }
@@ -1028,7 +1103,7 @@ function lancerJeu(nom, tete) {
       for (const t of tronconsEntre(moi.x - 200, moi.x + 1500)) {
         for (const d of t.drones) {
           for (const b of tirsDrone(d, T)) {
-            if (tirsEncaisses.has(b.cle) || !toucheJoueur(b.x, b.y, RAYON_BALLE_DRONE)) continue;
+            if (tirsEncaisses.has(b.cle) || !toucheRond(zones, b.x, b.y, RAYON_BALLE_DRONE)) continue;
             arreterTir(b.cle, maintenant);
           }
         }
@@ -1038,18 +1113,29 @@ function lancerJeu(nom, tete) {
       if (moi.vies < VIES_MAX) {
         for (const t of tronconsEntre(moi.x - 100, moi.x + 100)) {
           const c = t.coeur;
-          if (c && !monde.coeursPris.has(c.id) && toucheJoueur(c.x, c.y, 16)) {
+          if (c && !monde.coeursPris.has(c.id) && toucheRond([zoneCorps()], c.x, c.y, 16)) {
             monde.coeursPris.add(c.id);
             moi.vies += 1;
             net.send({ t: "coeur", id: moi.id, s: monde.graine, coeur: c.id });
           }
         }
       }
+      // Une potion à ramasser ? (elle circule sur le réseau comme un cœur)
+      for (const t of tronconsEntre(moi.x - 100, moi.x + 100)) {
+        const c = t.potion;
+        if (c && !monde.coeursPris.has(c.id) && toucheRond([zoneCorps()], c.x, c.y, 16)) {
+          monde.coeursPris.add(c.id);
+          moi.potionJusqua = maintenant + DUREE_POTION_MS;
+          moi.prochainTir = Math.min(moi.prochainTir, maintenant + CADENCE_POTION_MS);
+          glissando("sine", 420, 1100, 0.35, 0.12);
+          net.send({ t: "coeur", id: moi.id, s: monde.graine, coeur: c.id });
+        }
+      }
     }
     moi.h = maintenant;
 
     // Départ, arrêt, saut, atterrissage, vie perdue... : on prévient tout de suite
-    const intention = [moi.vx, moi.dir, moi.baisse, moi.sol, moi.vies, moi.elimine, moi.score, moi.pret].join("|");
+    const intention = [moi.vx, moi.dir, moi.baisse, moi.sol, moi.vies, moi.elimine, moi.score, moi.pret, maintenant < moi.potionJusqua].join("|");
     if (intention !== derniereIntention) {
       derniereIntention = intention;
       envoyer();
@@ -1234,6 +1320,8 @@ function lancerJeu(nom, tete) {
       if (c && !monde.coeursPris.has(c.id)) {
         dessinerCoeur(sx(c.x), sy(c.y + Math.sin(maintenant / 300) * 4), 12 * e, "#e11d48");
       }
+      const po = t.potion;
+      if (po && !monde.coeursPris.has(po.id)) dessinerPotion(sx(po.x), sy(po.y + Math.sin(maintenant / 300 + 1) * 4), e);
     }
 
     // Drones
@@ -1394,6 +1482,25 @@ function lancerJeu(nom, tete) {
     ctx.fill();
   }
 
+  // Potion : une fiole ronde, au liquide turquoise avec des bulles, centrée en (x, y)
+  function dessinerPotion(x, y, s) {
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(s, s);
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    const fiole = () => {
+      ctx.beginPath(); ctx.moveTo(-3.5, -11); ctx.lineTo(-3.5, -4.5);
+      ctx.arc(0, 3, 8.5, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45, true);
+      ctx.lineTo(3.5, -11); ctx.closePath();
+    };
+    fiole(); ctx.fillStyle = "#ffffff"; ctx.fill();
+    ctx.save(); ctx.clip(); ctx.fillStyle = "#14b8a6"; ctx.fillRect(-12, 0, 24, 14); ctx.restore();
+    ctx.fillStyle = "#ccfbf1";
+    for (const [bx, by, br] of [[-3, 6, 1.5], [2.5, 4, 1.1], [1, 8, 1]]) { ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill(); }
+    ctx.strokeStyle = "#1b1b1b"; ctx.lineWidth = 1.8; fiole(); ctx.stroke();
+    ctx.fillStyle = "#a16207"; ctx.beginPath(); ctx.roundRect(-4, -14.5, 8, 4, 1); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
   // Pistolet tenu par la crosse : (x, y) = la main, d = sens (1 droite, -1 gauche).
   // Dessiné dans un repère local (unités monde), avec le canon vers l'avant.
   function dessinerPistolet(x, y, d, s) {
@@ -1475,7 +1582,7 @@ function lancerJeu(nom, tete) {
     const pied = sy(j.y);
     const enLair = j.y > 0.5 && !(j.historique ? j.historique[j.historique.length - 1]?.sol : j.sol);
     const d = j.dir < 0 ? -1 : 1;
-    const teteR = 24 * s;       // rayon de la tête (la photo fait 3,4 fois ce rayon)
+    const teteR = RAYON_TETE * s;       // rayon de la tête (la photo fait 3,4 fois ce rayon)
     const balance = j.phase ? Math.sin(j.phase) * 0.6 : (enLair ? 0.2 : 0.3);
 
     ctx.strokeStyle = j.couleur;
@@ -1522,16 +1629,7 @@ function lancerJeu(nom, tete) {
     const photo = imageTete(j.tete);
     let hautTete = teteY - teteR;
     if (photo) {
-      // Toutes les photos sont mises à la même échelle de VISAGE (largeur d'une joue à
-      // l'autre, repérée à l'extraction) et centrées sur le visage : yeux et nez ont à peu
-      // près la même taille d'un joueur à l'autre, quel que soit le cadrage de la photo.
-      const v = (tetesDispo.get(j.tete) || {}).visage;
-      let taille, cx = 0.5, cy = 0.62;
-      if (v) {
-        taille = (LARGEUR_VISAGE * teteR) / Math.max(0.2, v.droite - v.gauche);
-        cx = (v.gauche + v.droite) / 2;
-        cy = (v.haut + v.bas) / 2;
-      } else taille = teteR * 3.4;   // (photo sans repères : ancien réglage)
+      const { cx, cy, ...cadrage } = cadrageTete(j.tete), taille = cadrage.taille * teteR;
       ctx.save();
       ctx.translate(teteX, teteY);
       if (d < 0) ctx.scale(-1, 1);
@@ -1554,12 +1652,17 @@ function lancerJeu(nom, tete) {
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
     ctx.fillText(j.nom + (monde.phase === "attente" && j.pret ? " ✓" : ""), teteX, hautTete - 8 * s);
+    // Potion active : une petite fiole à côté du nom (la mienne clignote quand l'effet se termine)
+    const potion = estMoi ? moi.potionJusqua - maintenant : j.potion ? Infinity : 0;
+    if (potion > 0 && (potion > 3000 || Math.floor(maintenant / 200) % 2)) {
+      dessinerPotion(teteX - ctx.measureText(j.nom).width / 2 - 13 * s, hautTete - 16 * s, s * 0.7);
+    }
     // Barre de recharge du pistolet (pour tout le monde). Pour un autre joueur, on
     // la calcule à partir de l'heure de son dernier tir, sur notre affichage décalé.
     let reste = 0;
-    if (estMoi) reste = Math.max(0, moi.prochainTir - maintenant) / CADENCE_TIR_MS;
+    if (estMoi) reste = Math.min(1, Math.max(0, moi.prochainTir - maintenant) / moi.recharge);
     else if (j.dernierTir !== undefined && j.decalage !== undefined) {
-      reste = Math.max(0, Math.min(1, (j.dernierTir + CADENCE_TIR_MS - (maintenant - j.decalage)) / CADENCE_TIR_MS));
+      reste = Math.max(0, Math.min(1, (j.dernierTir + j.recharge - (maintenant - j.decalage)) / j.recharge));
     }
     {
       if (reste > 0) {

@@ -308,7 +308,7 @@ function etatC(b, qui, infos) {
 // ---------- Ce qui blesse un joueur ----------
 const dansOvale = (o, x, y, marge = 0) => ((x - o.cx) / (o.rx + marge)) ** 2 + ((y - o.cy) / (o.ry + marge)) ** 2 < 1;
 
-// j = { x0, x1, y0, y1 } (rectangle du joueur). Renvoie les coups reçus : { cle, max }
+// j = { x0, x1, y0, y1 } (une des zones du joueur : corps ou morceau de tête). Renvoie les coups reçus : { cle, max }
 // (max : vies que ce coup peut retirer en tout).
 function coupsBoss(b, j) {
   const coups = [];
