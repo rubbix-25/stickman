@@ -41,6 +41,13 @@ const MODELES = "https://storage.googleapis.com/mediapipe-models/";
 const etat = document.getElementById("etat"), sortie = document.getElementById("sortie");
 window.extraction = { fini: false, ok: 0, echecs: [] };
 
+// Le serveur local coupe parfois une connexion : on réessaie quelques fois
+async function demander(url, options) {
+  for (let essai = 1; ; essai++) {
+    try { return await fetch(url, options); }
+    catch (e) { if (essai >= 5) throw e; await new Promise(r => setTimeout(r, 200 * essai)); }
+  }
+}
 const toile = (w, h = w) => new OffscreenCanvas(Math.round(w), Math.round(h));
 const slug = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
   .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
@@ -221,9 +228,9 @@ async function lancer() {
     pointeur: await creer(InteractiveSegmenter, "interactive_segmenter/magic_touch/float32/1/magic_touch.tflite", { outputCategoryMask: false, outputConfidenceMasks: true }),
   };
   let roles = {};
-  try { const r = await fetch("../pictures/roles.json"); if (r.ok) roles = await r.json(); } catch (e) {}
-  const photos = await (await fetch("photos")).json();     // [{ personne, fichier }]
-  await fetch("tetes/vider", { method: "POST" });
+  try { const r = await demander("../pictures/roles.json"); if (r.ok) roles = await r.json(); } catch (e) {}
+  const photos = await (await demander("photos")).json();     // [{ personne, fichier }]
+  await demander("tetes/vider", { method: "POST" });
 
   const tetes = [], boss = [];
   const personnes = [...new Set(photos.map(p => p.personne))];
@@ -241,7 +248,7 @@ async function lancer() {
       const legende = document.createElement("figcaption");
       try {
         if (reglage.ignorer) { legende.textContent = n + " : ignorée"; fig.appendChild(legende); continue; }
-        const img = await createImageBitmap(await (await fetch("../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(fichier))).blob());
+        const img = await createImageBitmap(await (await demander("../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(fichier))).blob());
         const f = trouverVisage(outils.reperes, img);
         if (!f) throw new Error("aucun visage trouvé");
         // (on réessaie avec un autre cadrage si le visage n'est pas retrouvé)
@@ -255,7 +262,7 @@ async function lancer() {
         const { image, visage } = decouper(outils, c, L, reglage);
         const blob = await image.convertToBlob({ type: "image/webp", quality: 0.86 });
         const nom = code + "-" + (joueur ? "joueur" : n) + ".webp";
-        const rep = await fetch("tetes/" + nom, { method: "POST", body: blob });
+        const rep = await demander("tetes/" + nom, { method: "POST", body: blob });
         if (!rep.ok) throw new Error("enregistrement impossible");
         const v = [...new Uint8Array(await crypto.subtle.digest("SHA-1", await blob.arrayBuffer()))].slice(0, 5).map(b => b.toString(16).padStart(2, "0")).join("");
         if (joueur) tetes.push({ nom: personne, fichier: nom, v, visage }); else images.push({ source: fichier, fichier: nom, v, visage });
@@ -276,7 +283,7 @@ async function lancer() {
     const r = {}; for (const k of ["yeux", "bouche", "ha", "he", "ho"]) r[k] = (rp[k] || []).map(f => images.findIndex(i => i.source === f)).filter(i => i >= 0);
     if (images.length) boss.push({ images: images.map(({ source, ...i }) => i), roles: r });
   }
-  await fetch("tetes/liste.json", { method: "POST", body: JSON.stringify({ tetes, boss }, null, 1) });
+  await demander("tetes/liste.json", { method: "POST", body: JSON.stringify({ tetes, boss }, null, 1) });
   etat.textContent = `Terminé : ${window.extraction.ok} tête(s), ${window.extraction.echecs.length} échec(s).`;
   window.extraction.fini = true;
 }
