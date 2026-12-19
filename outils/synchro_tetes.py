@@ -104,7 +104,7 @@ def main():
     # 1) Le bucket (public en lecture : le jeu télécharge les têtes sans clé,
     #    mais seulement s'il connaît le nom du dossier secret)
     reglages = {"public": True, "file_size_limit": 2_000_000,
-                "allowed_mime_types": ["image/webp", "image/png", "application/json"]}
+                "allowed_mime_types": ["image/webp", "image/png", "audio/mpeg", "application/json"]}
     code, rep = appel("GET", f"{base}/bucket/{BUCKET}", cle)
     if code == 200:
         if set(json.loads(json.dumps(rep)).get("allowed_mime_types") or []) != set(reglages["allowed_mime_types"]):
@@ -131,7 +131,7 @@ def main():
     for nom in images:
         with open(os.path.join(TETES, nom), "rb") as f:
             code, rep = appel("POST", f"{base}/object/{BUCKET}/{code_dossier}/{nom}", cle, f.read(),
-                              "image/webp" if nom.endswith(".webp") else "image/png", {"x-upsert": "true", "cache-control": "max-age=3600"})
+                              "image/webp" if nom.endswith(".webp") else "audio/mpeg" if nom.endswith(".mp3") else "image/png", {"x-upsert": "true", "cache-control": "max-age=3600"})
         if code not in (200, 201):
             sys.exit(f"Échec de l'envoi de {nom} ({code}) : {rep}")
         print("Envoyée :", nom)

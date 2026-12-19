@@ -54,6 +54,7 @@ const VITESSE_BALLE_DRONE = 220;       // balles des drones violets (lentes : on
 const CADENCE_DRONE_S = 1.5;           // un tir de drone violet toutes les 1,5 s
 const DUREE_BALLE_DRONE_S = 6;
 const RAYON_BALLE_DRONE = 6;
+const DRONES_ACTIFS = false;            // (réglage de test) false : aucun drone
 const COULEUR_DRONE = "#dc2626";
 const COULEUR_DRONE_TIREUR = "#7c3aed";
 const CHUTE_MORTELLE = -(50 + 110);    // éliminé une fois sorti par le bas de l'écran
@@ -395,7 +396,7 @@ function genererTroncon(i) {
     const w = 70 + r() * 50;
     trous.push({ x: debut + 60 + r() * (TRONCON - w - 120), w });
   }
-  return { plateformes, drones, coeur, potion, trous };
+  return { plateformes, drones: DRONES_ACTIFS ? drones : [], coeur, potion, trous };
 }
 
 // Le sol est-il troué sous cette position ?

@@ -26,8 +26,8 @@ PERSONNES = os.path.join(RACINE, "pictures", "people")  # un sous-dossier par pe
 TETES = os.path.join(RACINE, "tetes")
 EN_COURS = os.path.join(RACINE, "pictures", "tetes_en_cours")   # préparation (privé, jamais publié)
 SAUVEGARDES = os.path.join(RACINE, "pictures", "sauvegardes")
-EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
-NOM_VALIDE = re.compile(r"^[a-z0-9_-]{1,60}\.webp$|^liste\.json$")
+EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".mp3")   # photos, et sons des boss
+NOM_VALIDE = re.compile(r"^[a-z0-9_-]{1,60}\.(webp|mp3)$|^liste\.json$")
 
 
 class Gestionnaire(SimpleHTTPRequestHandler):
@@ -84,7 +84,8 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             nouveaux = set(os.listdir(TETES))
             gardes = json.load(open(os.path.join(TETES, "liste.json"), encoding="utf-8"))
             utiles = {"liste.json"} | {t["fichier"] for t in gardes.get("tetes", [])} \
-                | {i["fichier"] for b in gardes.get("boss", []) for i in b.get("images", [])}
+                | {i["fichier"] for b in gardes.get("boss", []) for i in b.get("images", [])} \
+                | {s["fichier"] for b in gardes.get("boss", []) for s in b.get("sons", [])}
             for f in nouveaux - utiles:                   # anciennes têtes devenues inutiles (elles sont dans la sauvegarde)
                 os.remove(os.path.join(TETES, f))
             os.rmdir(EN_COURS)

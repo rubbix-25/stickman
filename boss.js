@@ -17,7 +17,7 @@
 const BOSS_ACTIFS = true;               // false : pas de boss, sauf avec &boss=A, B ou C dans le lien (en local)
 const BOSS_VIES = 1;                   // (réglage de test) nombre de tirs pour battre un boss (type C : pour chaque tête)
 const BOSS_PREMIER_S = 10;             // (réglage de test) le premier arrive 10 s après le début
-const BOSS_DELAI_S = 10;               // (réglage de test) puis 10 s après chaque victoire
+const BOSS_DELAI_S = 2;                // (réglage de test) puis 2 s après chaque victoire
 const BOSS_ARRIVEE_S = 1.5;            // types A et C : ils glissent depuis la droite
 
 // Type A
@@ -96,13 +96,16 @@ function chargerEquipeBoss(liste, enregistrer) {
       roles[r].forEach(n => pris.add(n));
     }
     const repos = images.map((_, n) => n).filter(n => !pris.has(n));
-    equipeBoss.push({ images, roles, repos });
+    // sons (mp3) : joués quand la personne change d'expression
+    const sons = (Array.isArray(p.sons) ? p.sons : []).filter(s => s && /^[a-z0-9_-]{1,60}\.mp3$/.test(s.fichier)).map(s => ({ fichier: s.fichier, v: String(s.v) }));
+    equipeBoss.push({ images, roles, repos, sons, prochainSon: 0 });
   }
 }
 
 // On charge les images petit à petit dès l'entrée dans le jeu, pour qu'elles soient
 // prêtes quand un boss arrive
 async function prechargerBoss() {
+  for (const p of equipeBoss) for (const s of p.sons) chargerSon(s.fichier, s.v);   // les sons sont petits
   for (const p of equipeBoss) for (const im of p.images) {
     imageTete(im.fichier);
     await new Promise(r => setTimeout(r, 60));
@@ -161,6 +164,8 @@ function expression(p, t, a, b) {
   }
   return { image: n % 2 ? x.attaque : x.autre, dans, ouverture: 0 };
 }
+// Une nouvelle expression peut faire parler la personne (voir sonsBoss) : clé unique par expression
+const voixExpression = (p, t, a, b) => ({ p, cle: "voix" + a + ":" + b + ":" + Math.floor(t / EXPRESSION_S) });
 
 // ---------- Vies ----------
 // Les dégâts sont comptés par tête : numéro de boss x 3 + numéro de tête (0 pour A et B)
@@ -231,7 +236,8 @@ function etatA(b, [p]) {
   // le milieu de la bouche est à hauteur des joueurs restés au sol
   const g = placerTete(ex.image, A_VISAGE, b.cam + VUE_L + (1 - arrivee) * 500, A_HAUTEUR_BOUCHE + A_OUVERTURE / 2,
                        v => v.droite, v => v.bouche.y);
-  b.tetes.push({ ...g, ...ex, ouvertureMax: A_OUVERTURE, echelle: 1, alpha: 1, touchable: arrivee >= 1, blesse: arrivee >= 1 });
+  b.tetes.push({ ...g, ...ex, ouvertureMax: A_OUVERTURE, echelle: 1, alpha: 1, touchable: arrivee >= 1, blesse: arrivee >= 1,
+                 voix: att ? null : voixExpression(p, b.t, b.k, 0) });
   if (att) b.laser = { ...att, rayons: att.source === "yeux" ? g.yeux : [{ x: g.bouche.x, y: A_HAUTEUR_BOUCHE }] };
 }
 
@@ -256,7 +262,7 @@ function etatB(b, [p]) {
   const g = placerTete(x3[tire ? "attaque" : n % 2 ? "autre" : "rire"], B_VISAGE, x + cote * dehors * B_RECUL, y, ...centreVisage);
   b.tetes.push({ ...g, dans: tire ? u - B_ONDE_A_S : u, rire: RIRES[rire], duree: B_VISIBLE_S - B_SORTIE_S, tRire,
     ouverture: tire ? 1 : 0.2 + 0.6 * Math.abs(Math.sin(u * 9)), ouvertureMax: B_VISAGE * 0.2, echelle: 1, alpha: 1,
-    touchable: dehors < 0.3, blesse: enPlace });
+    touchable: dehors < 0.3, blesse: enPlace, voix: tire ? null : { p, cle: "voix" + b.k + ":b:" + n } });
   if (tire && !violette) {
     const rmax = Math.hypot(VUE_L / 2 - coin[0], VUE_H / 2 - SOL_MARGE - coin[1]), f = (u - B_ONDE_A_S) / B_ONDE_S;
     if (f <= 1) b.ondes.push({ cle: "onde" + b.k + ":" + n, x, y, r: rmax * f, reste: 1 - f });
@@ -311,7 +317,8 @@ function etatC(b, qui, infos) {
     const ex = crache
       ? { image: trio(qui[i], b.k).attaque, dans: avant < ouvre ? ouvre - avant : ouvre + u, ouverture: avant < ouvre ? 1 - avant / ouvre : 1 - u / ferme }
       : expression(qui[i], b.t + i * 0.7, b.k, i + 1);
-    if (vivante) b.tetes.push({ i, ...placerTete(ex.image, C_VISAGE, pos.x, pos.y, ...centreVisage), ...ex, ouvertureMax: C_VISAGE * 0.22, echelle: 1, alpha: 1, touchable: pret, blesse: pret, cornes: true });
+    if (vivante) b.tetes.push({ i, ...placerTete(ex.image, C_VISAGE, pos.x, pos.y, ...centreVisage), ...ex, ouvertureMax: C_VISAGE * 0.22, echelle: 1, alpha: 1, touchable: pret, blesse: pret, cornes: true,
+                               voix: crache ? null : voixExpression(qui[i], b.t + i * 0.7, b.k, i + 1) });
     // ses boules encore en vol
     for (let m = n; m >= 0; m--) {
       const age = depuis - m * cad;
@@ -571,11 +578,37 @@ function dessinerVieBoss(b, v) {
 }
 
 // ---------- Sons ----------
+// Voix des personnes : un de leurs sons quand elles changent d'expression. Une seule voix
+// à la fois (si quelqu'un parle déjà, la nouvelle expression reste muette), et un petit
+// silence après chaque phrase.
+const VOIX_SILENCE_S = 1;
+const VOIX_VOLUME = 0.9;
+const sonsCharges = new Map();   // fichier -> AudioBuffer (ou promesse en cours)
+let voixLibreA = 0;              // heure (audio.currentTime) à partir de laquelle on peut reparler
+function chargerSon(fichier, v) {
+  if (!audio || sonsCharges.has(fichier)) return;
+  sonsCharges.set(fichier, fetch(BASE_TETES + encodeURIComponent(fichier) + "?v=" + encodeURIComponent(v))
+    .then(r => r.ok ? r.arrayBuffer() : Promise.reject())
+    .then(d => new Promise((ok, ko) => audio.decodeAudioData(d, ok, ko)))
+    .then(buf => { sonsCharges.set(fichier, buf); return buf; })
+    .catch(() => { sonsCharges.delete(fichier); }));
+}
+function parler(p) {
+  if (!audio || !p || !p.sons.length || audio.currentTime < voixLibreA) return;
+  const s = p.sons[p.prochainSon % p.sons.length], buf = sonsCharges.get(s.fichier);
+  if (!(buf instanceof AudioBuffer)) { chargerSon(s.fichier, s.v); return; }
+  p.prochainSon++;                // la fois suivante, sa phrase suivante
+  const src = audio.createBufferSource(), g = audio.createGain();
+  src.buffer = buf; g.gain.value = VOIX_VOLUME;
+  src.connect(g).connect(audio.destination); src.start();
+  voixLibreA = audio.currentTime + buf.duration + VOIX_SILENCE_S;
+}
 // Chaque attaque a son bruit, joué une seule fois (dejaJoues : clés déjà entendues)
 function sonsBoss(b, violettes, dejaJoues) {
   const jouer = (cle, f) => { if (!dejaJoues.has(cle)) { dejaJoues.add(cle); f(); } };
   if (b && b.laser && b.laser.actif) jouer(b.laser.cle, () => sonLaser(Math.max(0.5, A_ALERTE_S + A_LASER_S - b.laser.t)));
   if (b) for (const o of b.ondes) jouer(o.cle, () => glissando("sine", 520, 90, 0.7, 0.16));
   if (b) for (const f of b.boules) if (f.age < 0.5) jouer(f.cle, () => glissando("sawtooth", 190, 45, 0.45, 0.07));
+  if (b) for (const g of b.tetes) if (g.voix) jouer(g.voix.cle, () => parler(g.voix.p));
   for (const o of violettes) if (o.r < 400) jouer(o.cle, () => { glissando("sine", 900, 60, 1.4, 0.18); glissando("triangle", 450, 30, 1.6, 0.14); });
 }

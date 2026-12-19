@@ -245,7 +245,16 @@ async function lancer() {
     const h = document.createElement("h2"); h.textContent = personne; sortie.appendChild(h);
     const zoneRes = document.createElement("div"); zoneRes.className = "resultats"; sortie.appendChild(zoneRes);
     const images = []; let num = 0;
-    for (const { fichier } of photos.filter(p => p.personne === personne)) {
+    // sons de la personne (mp3) : copiés tels quels, joués quand ses boss changent d'expression
+    const sons = [];
+    for (const { fichier } of photos.filter(p => p.personne === personne && /\.mp3$/i.test(p.fichier))) {
+      const nom = code + "-son-" + sons.length + ".mp3";
+      const corps = await (await demander("../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(fichier))).blob();
+      const rep = await demander("tetes/" + nom, { method: "POST", body: corps });
+      if (rep.ok) sons.push({ fichier: nom, v: String(corps.size) });
+      else window.extraction.echecs.push(personne + "/" + fichier + " : son refusé");
+    }
+    for (const { fichier } of photos.filter(p => p.personne === personne && !/\.mp3$/i.test(p.fichier))) {
       const joueur = /^player[._]/i.test(fichier), n = joueur ? null : num++;
       const reglage = { ...((rp.reglages || {})[fichier] || {}) };
       // consigne dans le nom : on garde ce qui est porté sur la tête (les objets sous le visage
@@ -298,7 +307,7 @@ async function lancer() {
     }
     // rôles des expressions ; sans consigne, tout sert d'expression
     const r = {}; for (const k of ["yeux", "bouche", "ha", "he", "ho"]) r[k] = (rp[k] || []).map(f => images.findIndex(i => i.source === f)).filter(i => i >= 0);
-    if (images.length) boss.push({ images: images.map(({ source, ...i }) => i), roles: r });
+    if (images.length) boss.push({ images: images.map(({ source, ...i }) => i), roles: r, sons });
   }
   await demander("tetes/liste.json", { method: "POST", body: JSON.stringify({ tetes, boss }, null, 1) });
   // tout est prêt : le serveur sauvegarde l'ancien dossier tetes/ puis le remplace
