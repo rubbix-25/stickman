@@ -162,7 +162,7 @@ function trio(p, k) {
 // Entre deux attaques : une fois sur deux il rit, sinon il change de tête
 function expression(p, t, a, b) {
   const n = Math.floor(t / EXPRESSION_S), dans = t - n * EXPRESSION_S, x = trio(p, a);
-  if (tirage(2, a, b, n, 61) === 0) {
+  if (tirage(4, a, b, n, 61) === 0) {   // un rire une fois sur 4 (sinon visage au repos)
     const rire = ["ha", "he", "ho"][tirage(3, a, b, n, 62)];
     return { image: x.rire, rire: RIRES[rire], dans, duree: EXPRESSION_S,
              ouverture: dans < EXPRESSION_S - 0.3 ? 0.15 + 0.6 * Math.abs(Math.sin(dans * 8)) : 0 };
@@ -264,10 +264,10 @@ function etatB(b, [p]) {
   const entree = Math.min(1, u / B_GLISSE_S), sortie = Math.max(0, (u - B_GLISSE_S - B_PLACE_S) / B_SORTIE_S);
   const dehors = (1 - entree) ** 3 + sortie ** 3, cote = coin[0] < VUE_L / 2 ? -1 : 1;
   const enPlace = entree >= 1 && sortie <= 0, tRire = u - B_GLISSE_S * 0.6;
-  const x3 = trio(p, b.k);
-  const g = placerTete(x3[tire ? "attaque" : n % 2 ? "autre" : "rire"], B_VISAGE, x + cote * dehors * B_RECUL, y, ...centreVisage);
-  b.tetes.push({ ...g, dans: tire ? u - B_ONDE_A_S : u, rire: RIRES[rire], duree: B_VISIBLE_S - B_SORTIE_S, tRire,
-    ouverture: tire ? 1 : 0.2 + 0.6 * Math.abs(Math.sin(u * 9)), ouvertureMax: B_VISAGE * 0.2, echelle: 1, alpha: 1,
+  const x3 = trio(p, b.k), rit = !tire && tirage(2, b.k, n, 74) === 0;   // rit une apparition sur 2
+  const g = placerTete(x3[tire ? "attaque" : rit ? "rire" : "autre"], B_VISAGE, x + cote * dehors * B_RECUL, y, ...centreVisage);
+  b.tetes.push({ ...g, dans: tire ? u - B_ONDE_A_S : u, rire: rit ? RIRES[rire] : null, duree: B_VISIBLE_S - B_SORTIE_S, tRire,
+    ouverture: tire ? 1 : rit ? 0.2 + 0.6 * Math.abs(Math.sin(u * 9)) : 0, ouvertureMax: B_VISAGE * 0.2, echelle: 1, alpha: 1,
     touchable: dehors < 0.3, blesse: enPlace, stylePerso: p && p.animation, voix: tire ? null : { p, cle: "voix" + b.k + ":b:" + n } });
   if (tire && !violette) {
     const rmax = Math.hypot(VUE_L / 2 - coin[0], VUE_H / 2 - SOL_MARGE - coin[1]), f = (u - B_ONDE_A_S) / B_ONDE_S;
@@ -324,7 +324,7 @@ function etatC(b, qui, infos) {
       ? { image: trio(qui[i], b.k).attaque, dans: avant < ouvre ? ouvre - avant : ouvre + u, ouverture: avant < ouvre ? 1 - avant / ouvre : 1 - u / ferme }
       : expression(qui[i], b.t + i * 0.7, b.k, i + 1);
     if (vivante) b.tetes.push({ i, ...placerTete(ex.image, C_VISAGE, pos.x, pos.y, ...centreVisage), ...ex, ouvertureMax: C_VISAGE * 0.22, echelle: 1, alpha: 1, touchable: pret, blesse: pret, cornes: true, stylePerso: qui[i] && qui[i].animation,
-                               voix: crache ? null : voixExpression(qui[i], b.t + i * 0.7, b.k, i + 1) });
+                               voix: null });   // pas de voix sur les dragons (seulement boss A et B)
     // ses boules encore en vol
     for (let m = n; m >= 0; m--) {
       const age = depuis - m * cad;
