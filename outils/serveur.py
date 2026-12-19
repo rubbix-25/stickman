@@ -58,8 +58,11 @@ class Gestionnaire(SimpleHTTPRequestHandler):
                 for personne in sorted(os.listdir(PERSONNES)):
                     dossier = os.path.join(PERSONNES, personne)
                     if os.path.isdir(dossier):
-                        photos += [{"personne": personne, "fichier": f} for f in sorted(os.listdir(dossier))
-                                   if f.lower().endswith(EXTENSIONS)]
+                        # taille et date : l'extraction s'en sert pour savoir si une photo a changé
+                        for f in sorted(os.listdir(dossier)):
+                            if f.lower().endswith(EXTENSIONS):
+                                st = os.stat(os.path.join(dossier, f))
+                                photos.append({"personne": personne, "fichier": f, "taille": st.st_size, "date": int(st.st_mtime)})
             return self.repondre_json(200, photos)
         return super().do_GET()
 

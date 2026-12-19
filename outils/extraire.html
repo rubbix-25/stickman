@@ -21,7 +21,10 @@
   <h1>Extraction des têtes</h1>
   <p>Les nouvelles têtes sont préparées à part. Le dossier <code>tetes/</code> n'est remplacé qu'à la toute fin,
      et l'ancien est d'abord copié dans <code>pictures/sauvegardes/</code>. Si on ferme la page avant, rien ne change.</p>
-  <p><button id="lancer">Lancer l'extraction</button></p>
+  <p>Seules les photos nouvelles ou modifiées (fichier ou réglage dans roles.json) sont redécoupées ;
+     les autres têtes sont reprises telles quelles.</p>
+  <p><button id="lancer">Lancer l'extraction</button>
+     <label><input type="checkbox" id="tout"> tout redécouper (après un changement de la méthode de découpe)</label></p>
   <p id="etat">En attente : rien ne se passe tant qu'on n'a pas cliqué.</p>
   <div id="sortie"></div>
 
@@ -225,14 +228,45 @@ function decouper(outils, c, L, reglage) {
   } };
 }
 
-async function lancer() {
-  const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
-  const creer = (T, chemin, o) => T.createFromOptions(vision, { baseOptions: { modelAssetPath: MODELES + chemin }, runningMode: "IMAGE", ...o });
-  const outils = {
-    segmenteur: await creer(ImageSegmenter, "image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite", { outputCategoryMask: false, outputConfidenceMasks: true }),
-    reperes: await creer(FaceLandmarker, "face_landmarker/face_landmarker/float16/1/face_landmarker.task", { numFaces: 5, minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3 }),
-    pointeur: await creer(InteractiveSegmenter, "interactive_segmenter/magic_touch/float32/1/magic_touch.tflite", { outputCategoryMask: false, outputConfidenceMasks: true }),
-  };
+// Version de la méthode de découpe : à changer quand decouper() & co changent, pour que
+// toutes les têtes soient refaites (sinon, cocher « tout redécouper »)
+const METHODE = "decoupe-2026-12-19";
+const empreinte = async (x) => [...new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(JSON.stringify(x))))]
+  .slice(0, 8).map(b => b.toString(16).padStart(2, "0")).join("");
+
+// Les modèles de MediaPipe ne sont chargés que s'il y a vraiment une photo à découper
+let outilsCharges = null;
+function chargerOutils() {
+  return outilsCharges ??= (async () => {
+    etat.textContent = "Chargement des modèles…";
+    const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    const creer = (T, chemin, o) => T.createFromOptions(vision, { baseOptions: { modelAssetPath: MODELES + chemin }, runningMode: "IMAGE", ...o });
+    return {
+      segmenteur: await creer(ImageSegmenter, "image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite", { outputCategoryMask: false, outputConfidenceMasks: true }),
+      reperes: await creer(FaceLandmarker, "face_landmarker/face_landmarker/float16/1/face_landmarker.task", { numFaces: 5, minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3 }),
+      pointeur: await creer(InteractiveSegmenter, "interactive_segmenter/magic_touch/float32/1/magic_touch.tflite", { outputCategoryMask: false, outputConfidenceMasks: true }),
+    };
+  })();
+}
+
+async function lancer(toutRefaire) {
+  // têtes de la dernière extraction, retrouvées par leur empreinte (photo + réglage + méthode)
+  const anciennes = new Map(), parNom = new Map();
+  if (!toutRefaire) {
+    try {
+      const r = await demander("../tetes/liste.json");
+      if (r.ok) {
+        const a = await r.json();
+        for (const e of [...(a.tetes || []), ...(a.boss || []).flatMap(b => b.images || [])]) {
+          if (e.sig) anciennes.set(e.sig, e); else parNom.set(e.fichier, e);
+        }
+      }
+    } catch (e) {}
+  }
+  // (une liste d'avant les empreintes : on reprend chaque tête d'après son nom de fichier,
+  // ce qui suppose que les photos n'ont pas changé depuis ; ça ne sert qu'une fois)
+  const ancienneVersion = !anciennes.size && parNom.size > 0;
+  window.extraction.reprises = 0;
   let roles = {};
   try { const r = await demander("../pictures/roles.json"); if (r.ok) roles = await r.json(); } catch (e) {}
   const photos = await (await demander("photos")).json();     // [{ personne, fichier }]
@@ -265,8 +299,30 @@ async function lancer() {
       etat.textContent = personne + " : " + fichier;
       const fig = document.createElement("figure"); zoneRes.appendChild(fig);
       const legende = document.createElement("figcaption");
+      const nom = code + "-" + (joueur ? "joueur" : n) + ".webp";
+      const infos = photos.find(p => p.personne === personne && p.fichier === fichier);
+      const sig = await empreinte([METHODE, personne, fichier, infos.taille, infos.date, reglage]);
       try {
         if (reglage.ignorer) { legende.textContent = n + " : ignorée"; fig.appendChild(legende); continue; }
+        // déjà découpée avec la même photo et le même réglage : on la reprend telle quelle
+        const ancienne = anciennes.get(sig) || (ancienneVersion ? parNom.get(nom) : null);
+        if (ancienne) {
+          const r = await demander("../tetes/" + ancienne.fichier);
+          if (r.ok) {
+            const blob = await r.blob();
+            const rep = await demander("tetes/" + nom, { method: "POST", body: blob });
+            if (!rep.ok) throw new Error("enregistrement impossible");
+            const e = { fichier: nom, v: ancienne.v, visage: ancienne.visage, sig };
+            if (joueur) tetes.push({ nom: personne, ...e }); else images.push({ source: fichier, ...e });
+            const im = document.createElement("img"); im.src = URL.createObjectURL(blob); im.width = 90; fig.appendChild(im);
+            legende.textContent = (joueur ? "joueur" : n) + " · reprise";
+            window.extraction.ok++; window.extraction.reprises++;
+            fig.appendChild(legende);
+            continue;
+          }
+        }
+        const outils = await chargerOutils();
+        etat.textContent = personne + " : " + fichier;
         const img = await createImageBitmap(await (await demander("../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(fichier))).blob());
         const f = trouverVisage(outils.reperes, img);
         if (!f) throw new Error("aucun visage trouvé");
@@ -287,11 +343,10 @@ async function lancer() {
                      gauche: r(visage.droite), droite: r(visage.gauche) };
         }
         const blob = await image.convertToBlob({ type: "image/webp", quality: 0.86 });
-        const nom = code + "-" + (joueur ? "joueur" : n) + ".webp";
         const rep = await demander("tetes/" + nom, { method: "POST", body: blob });
         if (!rep.ok) throw new Error("enregistrement impossible");
         const v = [...new Uint8Array(await crypto.subtle.digest("SHA-1", await blob.arrayBuffer()))].slice(0, 5).map(b => b.toString(16).padStart(2, "0")).join("");
-        if (joueur) tetes.push({ nom: personne, fichier: nom, v, visage }); else images.push({ source: fichier, fichier: nom, v, visage });
+        if (joueur) tetes.push({ nom: personne, fichier: nom, v, visage, sig }); else images.push({ source: fichier, fichier: nom, v, visage, sig });
         const cadre = document.createElement("div"); cadre.className = "cadre";
         const im = document.createElement("img"); im.src = URL.createObjectURL(blob);
         const cv = document.createElement("canvas"); cv.width = cv.height = 180; const q = cv.getContext("2d"); q.strokeStyle = "#f00";
@@ -314,13 +369,13 @@ async function lancer() {
   const fin = await (await demander("tetes/terminer", { method: "POST" })).json();
   if (!fin.ok) throw new Error(fin.erreur || "remplacement refusé");
   window.extraction.sauvegarde = fin.sauvegarde;
-  etat.textContent = `Terminé : ${window.extraction.ok} tête(s), ${window.extraction.echecs.length} échec(s).`;
+  etat.textContent = `Terminé : ${window.extraction.ok} tête(s) (dont ${window.extraction.reprises} reprise(s) telles quelles), ${window.extraction.echecs.length} échec(s).`;
   window.extraction.fini = true;
 }
 document.getElementById("lancer").onclick = (ev) => {
   ev.target.disabled = true;
-  etat.textContent = "Chargement des modèles…";
-  lancer().catch((e) => { etat.className = "erreur"; etat.textContent = "Erreur : " + e.message; window.extraction.fini = true; window.extraction.erreur = e.stack; });
+  etat.textContent = "Préparation…";
+  lancer(document.getElementById("tout").checked).catch((e) => { etat.className = "erreur"; etat.textContent = "Erreur : " + e.message; window.extraction.fini = true; window.extraction.erreur = e.stack; });
 };
 </script>
 </body>
