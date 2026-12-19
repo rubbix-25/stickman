@@ -18,7 +18,10 @@
 const R_BOSS = (window.REGLAGES || {}).boss || {};
 const nombre = (x, defaut, min = 0) => (typeof x === "number" && isFinite(x) && x >= min ? x : defaut);
 const BOSS_ACTIFS = R_BOSS.actifs !== false;   // false : pas de boss, sauf avec &boss=A, B ou C dans le lien (en local)
-const BOSS_VIES = Math.round(nombre(R_BOSS.vies, 10, 1));     // tirs pour battre un boss (type C : pour chaque tête)
+// tirs pour battre un boss, par type (type C : pour chaque tête) ; "vies: 10" vaut pour les trois
+const VIES_PAR_TYPE = Object.fromEntries(["A", "B", "C"].map(t =>
+  [t, Math.round(nombre(R_BOSS.vies && typeof R_BOSS.vies === "object" ? R_BOSS.vies[t] : R_BOSS.vies, 10, 1))]));
+const viesMax = k => VIES_PAR_TYPE[planBoss(k).type];
 const BOSS_PREMIER_S = nombre(R_BOSS.premierS, 27);          // le premier arrive après X s
 const BOSS_DELAI_S = nombre(R_BOSS.entreDeuxS, 60);          // puis X s après chaque victoire
 const BOSS_ORDRE = (String(R_BOSS.ordre || "").toUpperCase().match(/[ABC]/g) || ["A", "B", "C"]).join("");
@@ -176,7 +179,7 @@ const voixExpression = (p, t, a, b) => ({ p, cle: "voix" + a + ":" + b + ":" + M
 // ---------- Vies ----------
 // Les dégâts sont comptés par tête : numéro de boss x 3 + numéro de tête (0 pour A et B)
 const cleVie = (k, i) => k * 3 + i;
-const viesTete = (k, i) => Math.max(0, BOSS_VIES - (monde.degats.get(cleVie(k, i)) || 0));
+const viesTete = (k, i) => Math.max(0, viesMax(k) - (monde.degats.get(cleVie(k, i)) || 0));
 const bossBattu = k => (planBoss(k).type === "C" ? [0, 1, 2] : [0]).every(i => viesTete(k, i) === 0);
 
 // ---------- Où en est-on des boss au temps de jeu T ? ----------
@@ -245,7 +248,7 @@ function etatA(b, [p]) {
   b.tetes.push({ ...g, ...ex, ouvertureMax: A_OUVERTURE, echelle: 1, alpha: 1, touchable: arrivee >= 1, blesse: arrivee >= 1,
                  alerte: att && att.source === "yeux" ? Math.min(1, att.t / A_ALERTE_S) : 0, stylePerso: p && p.animation,
                  // à 20 % de sa vie ou moins, il devient « possédé » (style 5)
-                 style: viesTete(b.k, 0) <= BOSS_VIES * A_POSSEDE ? 5 : undefined,
+                 style: viesTete(b.k, 0) <= viesMax(b.k) * A_POSSEDE ? 5 : undefined,
                  voix: att ? null : voixExpression(p, b.t, b.k, 0) });
   if (att) b.laser = { ...att, rayons: att.source === "yeux" ? g.yeux : [{ x: g.bouche.x, y: A_HAUTEUR_BOUCHE }] };
 }
@@ -831,18 +834,18 @@ function dessinerVieBoss(b, v) {
       const l = 110 * e, h = 11 * e, x = sx(g.cx) - l / 2, y = Math.max(sy(VUE_H - SOL_MARGE) + 8 * e, sy(g.cy + g.ry) - 66 * e), n = viesTete(b.k, g.i);
       ctx.fillStyle = "#1b1b1b"; ctx.fillRect(x - 2 * e, y - 2 * e, l + 4 * e, h + 4 * e);
       ctx.fillStyle = "#3f3f46"; ctx.fillRect(x, y, l, h);
-      ctx.fillStyle = "#dc2626"; ctx.fillRect(x, y, l * n / BOSS_VIES, h);
+      ctx.fillStyle = "#dc2626"; ctx.fillRect(x, y, l * n / viesMax(b.k), h);
     }
     return;
   }
   const l = 280 * e, h = 14 * e, x = sx(b.cam + VUE_L) - l - 12 * e, y = sy(VUE_H - SOL_MARGE - 26);
   ctx.fillStyle = "#1b1b1b"; ctx.fillRect(x - 2 * e, y - 2 * e, l + 4 * e, h + 4 * e);
   ctx.fillStyle = "#3f3f46"; ctx.fillRect(x, y, l, h);
-  ctx.fillStyle = "#dc2626"; ctx.fillRect(x, y, l * reste / BOSS_VIES, h);
+  ctx.fillStyle = "#dc2626"; ctx.fillRect(x, y, l * reste / viesMax(b.k), h);
   ctx.font = "800 " + Math.round(Math.max(12, 16 * e)) + "px system-ui, sans-serif";
   ctx.textAlign = "left"; ctx.textBaseline = "bottom"; ctx.lineJoin = "round";
-  ctx.strokeStyle = "#f4f1ea"; ctx.lineWidth = 4 * e; ctx.strokeText("BOSS · " + reste + " / " + BOSS_VIES, x, y - 4 * e);
-  ctx.fillStyle = "#1b1b1b"; ctx.fillText("BOSS · " + reste + " / " + BOSS_VIES, x, y - 4 * e);
+  ctx.strokeStyle = "#f4f1ea"; ctx.lineWidth = 4 * e; ctx.strokeText("BOSS · " + reste + " / " + viesMax(b.k), x, y - 4 * e);
+  ctx.fillStyle = "#1b1b1b"; ctx.fillText("BOSS · " + reste + " / " + viesMax(b.k), x, y - 4 * e);
 }
 
 // ---------- Sons ----------

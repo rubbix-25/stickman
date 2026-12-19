@@ -1202,7 +1202,7 @@ function lancerJeu(nom, tete) {
       if (moi.vies < VIES_MAX) {
         for (const t of tronconsEntre(moi.x - 100, moi.x + 100)) {
           const c = t.coeur;
-          if (c && !monde.coeursPris.has(c.id) && toucheRond([zoneCorps()], c.x, c.y, 16)) {
+          if (c && !monde.coeursPris.has(c.id) && toucheRond(zonesJoueur(), c.x, c.y, 16)) {
             monde.coeursPris.add(c.id);
             moi.vies += 1;
             net.send({ t: "coeur", id: moi.id, s: monde.graine, coeur: c.id });
@@ -1213,7 +1213,7 @@ function lancerJeu(nom, tete) {
       // potions on est au maximum : on laisse les suivantes aux autres)
       if (moi.potions < POTIONS_MAX) for (const t of tronconsEntre(moi.x - 100, moi.x + 100)) {
         const c = t.potion;
-        if (moi.potions < POTIONS_MAX && c && !monde.coeursPris.has(c.id) && toucheRond([zoneCorps()], c.x, c.y, 16)) {
+        if (moi.potions < POTIONS_MAX && c && !monde.coeursPris.has(c.id) && toucheRond(zonesJoueur(), c.x, c.y, 16)) {
           monde.coeursPris.add(c.id);
           moi.potions += 1;
           moi.prochainTir = Math.min(moi.prochainTir, maintenant + CADENCES_TIR_MS[moi.potions]);
