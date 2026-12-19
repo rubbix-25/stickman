@@ -30,6 +30,7 @@ const A_OUVERTURE = 66;                // ouverture max de la mâchoire
 const A_PREMIERE_ATTAQUE_S = 6, A_INTERVALLE_S = 15;
 const A_ALERTE_S = 2.0;                // la bouche ou les yeux s'animent pendant 2 s avant le laser
 const A_LASER_S = 5;
+const A_POSSEDE = 0.2;                 // part de vie restante où le boss A devient « possédé »
 const A_LASER_VIES_MAX = 2;            // vies qu'un laser peut retirer (2 s d'invincibilité entre deux)
 const LASER_EPAISSEUR = 84;            // épaisseur dessinée
 const LASER_TOUCHE = LASER_EPAISSEUR * 0.85; // zone qui fait mal (le halo du bord ne blesse pas)
@@ -243,6 +244,8 @@ function etatA(b, [p]) {
                        v => v.droite, v => v.bouche.y);
   b.tetes.push({ ...g, ...ex, ouvertureMax: A_OUVERTURE, echelle: 1, alpha: 1, touchable: arrivee >= 1, blesse: arrivee >= 1,
                  alerte: att && att.source === "yeux" ? Math.min(1, att.t / A_ALERTE_S) : 0, stylePerso: p && p.animation,
+                 // à 20 % de sa vie ou moins, il devient « possédé » (style 5)
+                 style: viesTete(b.k, 0) <= BOSS_VIES * A_POSSEDE ? 5 : undefined,
                  voix: att ? null : voixExpression(p, b.t, b.k, 0) });
   if (att) b.laser = { ...att, rayons: att.source === "yeux" ? g.yeux : [{ x: g.bouche.x, y: A_HAUTEUR_BOUCHE }] };
 }
