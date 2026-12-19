@@ -50,7 +50,15 @@ const B_COINS = [[115, 110], [885, 110], [115, 400], [885, 400]]; // x à l'écr
 const C_VISAGE = 112;
 const C_TETES = [[765, 400], [680, 240], [775, 95]];
 const C_CORPS = { x: 1020, y: 175, rx: 150, ry: 175 };
-const C_CADENCE_S = 3;                 // une boule toutes les 3 s par tête (en décalé)
+const C_CADENCE_S = 3;                 // premier dragon : une boule toutes les 3 s par tête (en décalé)
+const C_ACCELERATION = 1.5;            // chaque dragon suivant tire 50 % plus vite que le précédent
+const C_CADENCE_MIN_S = 0.25;          // garde-fou : jamais plus d'une boule par 0,25 s et par tête
+// intervalle entre deux boules d'une tête, pour le boss n° k (selon le nombre de dragons déjà passés)
+function cadenceC(k) {
+  let n = 0;
+  for (let j = 0; j < k; j++) if (planBoss(j).type === "C") n++;
+  return Math.max(C_CADENCE_MIN_S, C_CADENCE_S / C_ACCELERATION ** n);
+}
 const C_BOULE_VITESSE = 150;
 const C_BOULE_RAYON = 30;              // 5 fois les balles des drones
 const C_BOULE_DUREE_S = 9;
@@ -286,15 +294,17 @@ function etatC(b, qui, infos) {
     const vivante = b.t < tMort;
     b.cous.push({ x: pos.x, y: pos.y, reste: vivante ? 1 : Math.max(0, 1 - (b.t - tMort) / 0.7) });
     // u : temps depuis le dernier tir de cette tête ; elle ouvre la bouche juste avant
-    const depuis = b.t - 2.5 - i * C_CADENCE_S / 3, n = Math.floor(depuis / C_CADENCE_S), u = depuis - n * C_CADENCE_S;
-    const avant = C_CADENCE_S - u, crache = depuis > -0.6 && (avant < 0.6 || (n >= 0 && u < 0.35));
+    // la bouche s'ouvre "ouvre" s avant le tir et se referme en "ferme" s (plus court si le dragon tire vite)
+    const cad = cadenceC(b.k), ouvre = Math.min(0.6, cad * 0.5), ferme = Math.min(0.35, cad * 0.3);
+    const depuis = b.t - 2.5 - i * cad / 3, n = Math.floor(depuis / cad), u = depuis - n * cad;
+    const avant = cad - u, crache = depuis > -ouvre && (avant < ouvre || (n >= 0 && u < ferme));
     const ex = crache
-      ? { image: trio(qui[i], b.k).attaque, dans: avant < 0.6 ? 0.6 - avant : 0.6 + u, ouverture: avant < 0.6 ? 1 - avant / 0.6 : 1 - u / 0.35 }
+      ? { image: trio(qui[i], b.k).attaque, dans: avant < ouvre ? ouvre - avant : ouvre + u, ouverture: avant < ouvre ? 1 - avant / ouvre : 1 - u / ferme }
       : expression(qui[i], b.t + i * 0.7, b.k, i + 1);
     if (vivante) b.tetes.push({ i, ...placerTete(ex.image, C_VISAGE, pos.x, pos.y, ...centreVisage), ...ex, ouvertureMax: C_VISAGE * 0.22, echelle: 1, alpha: 1, touchable: pret, blesse: pret, cornes: true });
     // ses boules encore en vol
     for (let m = n; m >= 0; m--) {
-      const age = depuis - m * C_CADENCE_S;
+      const age = depuis - m * cad;
       if (age > C_BOULE_DUREE_S) break;
       const ts = b.t - age;
       if (ts > tMort) continue;
