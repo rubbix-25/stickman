@@ -236,7 +236,11 @@ function afficherChoixTetes() {
     b.setAttribute("aria-checked", String(fichier === maTete));
     b.title = titre;
     b.setAttribute("aria-label", titre);
-    b.appendChild(contenu);
+    // la vignette, puis le nom en dessous
+    const cadre = document.createElement("span"), nom = document.createElement("span");
+    cadre.className = "cadre"; nom.className = "nom"; nom.textContent = titre;
+    cadre.appendChild(contenu);
+    b.append(cadre, nom);
     b.addEventListener("click", () => {
       maTete = fichier;
       try { localStorage.setItem("stickman-tete", maTete); } catch (e) {}
@@ -246,7 +250,7 @@ function afficherChoixTetes() {
   };
   const rond = document.createElement("span");
   rond.className = "classique";
-  ajouter("", "Tête classique", rond);
+  ajouter("", "Classique", rond);
   for (const [fichier, infos] of tetesDispo) {
     const img = document.createElement("img");
     img.alt = "";

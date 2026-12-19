@@ -28,7 +28,7 @@ const BOSS_ARRIVEE_S = 1.5;            // types A et C : ils glissent depuis la 
 const A_VISAGE = 330;                  // hauteur du visage (front -> menton)
 const A_OUVERTURE = 66;                // ouverture max de la mâchoire
 const A_PREMIERE_ATTAQUE_S = 6, A_INTERVALLE_S = 15;
-const A_ALERTE_S = 1.6;                // points rouges avant le laser
+const A_ALERTE_S = 2.6;                // la bouche ou les yeux s'animent pendant 2,6 s avant le laser
 const A_LASER_S = 5;
 const A_LASER_VIES_MAX = 2;            // vies qu'un laser peut retirer (2 s d'invincibilité entre deux)
 const LASER_EPAISSEUR = 84;            // épaisseur dessinée
@@ -57,10 +57,10 @@ const C_CORPS = { x: 1020, y: 175, rx: 150, ry: 175 };
 const C_CADENCE_S = 3;                 // premier dragon : une boule toutes les 3 s par tête (en décalé)
 
 // Chaque boss attaque 15 % plus vite que le boss précédent du même type, avec un plafond
-// (A : un laser au plus toutes les 7,5 s ; B : un passage au plus toutes les 2,85 s ;
+// (A : un laser au plus toutes les 8,6 s ; B : un passage au plus toutes les 2,85 s ;
 // C : une boule au plus toutes les 0,25 s par tête).
 const BOSS_ACCELERATION = 1 + nombre(R_BOSS.accelerationPct, 15) / 100;
-const VITESSE_MAX = { A: 2, B: 2, C: 12 };
+const VITESSE_MAX = { A: 1.75, B: 2, C: 12 };   // (A : un laser doit finir avant le suivant)
 // combien de fois plus vite que le premier boss de son type va le boss n° k
 function vitesseBoss(k) {
   const type = planBoss(k).type;
