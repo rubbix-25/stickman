@@ -14,7 +14,7 @@
 // et leurs rôles). Sans photos (lien sans code), on dessine un visage simple.
 // ====================================================================
 
-const BOSS_ACTIFS = false;              // (réglage de test) false : pas de boss, sauf avec &boss=A, B ou C dans le lien
+const BOSS_ACTIFS = true;               // false : pas de boss, sauf avec &boss=A, B ou C dans le lien (en local)
 const BOSS_VIES = 3;                   // nombre de tirs pour battre un boss (type C : pour chaque tête)
 const BOSS_PREMIER_S = 10;             // (réglage de test) le premier arrive 10 s après le début
 const BOSS_DELAI_S = 10;               // (réglage de test) puis 10 s après chaque victoire
@@ -51,14 +51,20 @@ const C_VISAGE = 112;
 const C_TETES = [[765, 400], [680, 240], [775, 95]];
 const C_CORPS = { x: 1020, y: 175, rx: 150, ry: 175 };
 const C_CADENCE_S = 3;                 // premier dragon : une boule toutes les 3 s par tête (en décalé)
-const C_ACCELERATION = 1.2;            // chaque dragon suivant tire 20 % plus vite que le précédent
-const C_CADENCE_MIN_S = 0.25;          // garde-fou : jamais plus d'une boule par 0,25 s et par tête
-// intervalle entre deux boules d'une tête, pour le boss n° k (selon le nombre de dragons déjà passés)
-function cadenceC(k) {
+
+// Chaque boss attaque 15 % plus vite que le boss précédent du même type, avec un plafond
+// (A : un laser au plus toutes les 7,5 s ; B : un passage au plus toutes les 2,85 s ;
+// C : une boule au plus toutes les 0,25 s par tête).
+const BOSS_ACCELERATION = 1.15;
+const VITESSE_MAX = { A: 2, B: 2, C: 12 };
+// combien de fois plus vite que le premier boss de son type va le boss n° k
+function vitesseBoss(k) {
+  const type = planBoss(k).type;
   let n = 0;
-  for (let j = 0; j < k; j++) if (planBoss(j).type === "C") n++;
-  return Math.max(C_CADENCE_MIN_S, C_CADENCE_S / C_ACCELERATION ** n);
+  for (let j = 0; j < k; j++) if (planBoss(j).type === type) n++;
+  return Math.min(VITESSE_MAX[type], BOSS_ACCELERATION ** n);
 }
+const cadenceC = k => C_CADENCE_S / vitesseBoss(k);
 const C_BOULE_VITESSE = 150;
 const C_BOULE_RAYON = 30;              // 5 fois les balles des drones
 const C_BOULE_DUREE_S = 9;
@@ -209,7 +215,8 @@ function etatBoss(T, infos = infosBoss(T)) {
 function attaqueA(k, t) {
   const u = t - A_PREMIERE_ATTAQUE_S;
   if (u < 0) return null;
-  const j = Math.floor(u / A_INTERVALLE_S), dans = u - j * A_INTERVALLE_S;
+  const intervalle = A_INTERVALLE_S / vitesseBoss(k);   // 15 s, puis de plus en plus court
+  const j = Math.floor(u / intervalle), dans = u - j * intervalle;
   if (dans > A_ALERTE_S + A_LASER_S) return null;
   return { cle: "laser" + k + ":" + j, j, source: tirage(2, k, j, 99) ? "bouche" : "yeux", t: dans, actif: dans >= A_ALERTE_S };
 }
@@ -236,7 +243,8 @@ function apparitionB(k, n) {
 }
 const B_PERIODE_S = B_VISIBLE_S + B_CACHE_S;
 function etatB(b, [p]) {
-  const n = Math.floor(b.t / B_PERIODE_S), u = b.t - n * B_PERIODE_S;
+  const tB = b.t * vitesseBoss(b.k);   // son temps à lui : tout son cycle s'accélère
+  const n = Math.floor(tB / B_PERIODE_S), u = tB - n * B_PERIODE_S;
   if (u >= B_VISIBLE_S) return;
   const { coin, violette } = apparitionB(b.k, n), x = b.cam + coin[0], y = coin[1];
   const tire = u >= B_ONDE_A_S, rire = ["ha", "he", "ho"][tirage(3, b.k, n, 73)];
@@ -263,9 +271,9 @@ function ondesViolettes(T) {
   for (let k = 0; T >= debut; k++) {
     const fin = monde.morts.get(k) ?? Infinity;
     if (planBoss(k).type === "B") {
-      const dernier = Math.floor((Math.min(T, fin) - debut) / 1000 / B_PERIODE_S);
+      const v = vitesseBoss(k), dernier = Math.floor((Math.min(T, fin) - debut) / 1000 * v / B_PERIODE_S);
       for (let n = Math.max(0, dernier - 12); n <= dernier; n++) {
-        const t0 = debut + (n * B_PERIODE_S + B_ONDE_A_S) * 1000, age = (T - t0) / 1000;
+        const t0 = debut + (n * B_PERIODE_S + B_ONDE_A_S) / v * 1000, age = (T - t0) / 1000;
         if (age < 0 || t0 >= fin || age > 45) continue;
         const { coin, violette } = apparitionB(k, n);
         if (violette) { const cam = cameraA(t0); l.push({ cle: "violette" + k + ":" + n, x: cam + coin[0], y: coin[1], r: age * B_VIOLETTE_VITESSE, bord: cam + VUE_L + 60 }); }
