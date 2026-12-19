@@ -1421,7 +1421,7 @@ function lancerJeu(nom, tete) {
     }
 
     // Le boss et ses attaques (voir boss.js)
-    const vue = { ctx, e, sx, sy, cam, maintenant };
+    const vue = { ctx, e, sx, sy, cam, maintenant, cible: moi.elimine ? null : { x: moi.x, y: moi.y + 70 } };
     if (boss) dessinerBoss(boss, vue, tirsEncaisses);
     for (const o of violettes) if (o.r < 1400) dessinerOnde(vue, o, "124, 58, 237", 1);
 

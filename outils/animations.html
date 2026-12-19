@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Comparer les animations des boss</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #e6e1d6; margin: 20px; color: #1b1b1b; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  p { margin: 4px 0 8px; }
+  .grille { display: grid; grid-template-columns: repeat(3, 260px); gap: 16px; }
+  figure { margin: 0; background: #f4f1ea; border-radius: 10px; padding: 6px; box-shadow: 0 1px 3px #0002; }
+  figcaption { font-weight: 700; font-size: 17px; margin-bottom: 4px; }
+  canvas { display: block; }
+  #phase { font-weight: 700; color: #b91c1c; }
+  select { font-size: 15px; }
+</style>
+</head>
+<body>
+<h1>Animations des boss : 6 styles côte à côte</h1>
+<p>Tête : <select id="qui"></select> · Photo : <select id="photo"></select> ·
+   En ce moment : <span id="phase"></span></p>
+<p>Le point gris joue le rôle du joueur (les yeux du style 3 le suivent). Pour choisir, mettre
+   <code>animation: N</code> dans <code>reglages.js</code> (ou tester en jeu avec <code>&amp;anim=N</code> dans le lien).</p>
+<div class="grille" id="grille"></div>
+
+<script src="../reglages.js"></script>
+<script>
+  // Ce dont boss.js a besoin pour dessiner une tête (le reste du jeu n'est pas chargé ici)
+  const params = new URLSearchParams(""), EN_LOCAL = false;
+  const VUE_L = 1000, VUE_H = 600, SOL_MARGE = 50, monde = {};
+  const images = new Map();
+  function imageTete(f) {
+    let i = images.get(f);
+    if (!i) { i = new Image(); i.src = "../tetes/" + encodeURIComponent(f); images.set(f, i); }
+    return i.complete && i.naturalWidth ? i : null;
+  }
+</script>
+<script src="../boss.js"></script>
+<script>
+  const W = 260, H = 250, HAUTEUR = 95;
+  const styles = [{ n: 0, nom: "0 · Actuel (marionnette)" },
+    ...[1, 2, 3, 4, 5].map(n => ({ n, nom: n + " · " + STYLES_ANIMATION[n].nom }))];
+  const grille = document.getElementById("grille");
+  const toiles = styles.map(s => {
+    const f = document.createElement("figure"), c = document.createElement("canvas"), l = document.createElement("figcaption");
+    c.width = W; c.height = H; l.textContent = s.nom; f.append(l, c); grille.appendChild(f);
+    return { ...s, ctx: c.getContext("2d") };
+  });
+
+  let liste = null;
+  const qui = document.getElementById("qui"), photo = document.getElementById("photo");
+  fetch("../tetes/liste.json", { cache: "no-store" }).then(r => r.json()).then(l => {
+    liste = l;
+    // les noms viennent de la liste des joueurs (même ordre que les boss)
+    l.boss.forEach((b, i) => { const o = document.createElement("option"); o.value = i; o.textContent = (l.tetes[i] || {}).nom || "Personne " + (i + 1); qui.appendChild(o); });
+    qui.onchange = remplirPhotos;
+    qui.value = Math.max(0, l.boss.findIndex(b => (b.sons || []).length)); remplirPhotos();
+  });
+  function remplirPhotos() {
+    photo.innerHTML = "";
+    liste.boss[qui.value].images.forEach((im, i) => { const o = document.createElement("option"); o.value = i; o.textContent = "photo " + i; photo.appendChild(o); });
+    // par défaut, une photo bouche fermée (celle du laser des yeux), où l'animation se voit le mieux
+    const r = liste.boss[qui.value].roles, calme = (r.yeux || [])[0];
+    if (calme !== undefined) photo.value = calme;
+  }
+
+  // Scénario en boucle : repos, rire, alerte des yeux, bouche grande ouverte (laser)
+  const PHASES = [["repos (clignements)", 2.5], ["rire", 2.2], ["alerte : il prépare un laser des yeux", 1.6], ["bouche grande ouverte (laser de la bouche)", 2.7]];
+  const BOUCLE = PHASES.reduce((s, p) => s + p[1], 0);
+  function scenario(t) {
+    let u = t % BOUCLE, i = 0;
+    while (u >= PHASES[i][1]) { u -= PHASES[i][1]; i++; }
+    if (i === 1) return { nom: PHASES[i][0], ouverture: u < 1.9 ? 0.15 + 0.6 * Math.abs(Math.sin(u * 8)) : 0, rire: RIRES.ha, tRire: u, dans: u, duree: 2.2 };
+    if (i === 2) return { nom: PHASES[i][0], ouverture: 0, alerte: u / 1.6, dans: u };
+    if (i === 3) return { nom: PHASES[i][0], ouverture: u < 0.8 ? 0.45 + 0.55 * Math.abs(Math.sin(u * 11)) : Math.max(0, Math.min(1, (2.7 - u) / 0.3)), dans: u };
+    return { nom: PHASES[i][0], ouverture: 0, dans: u + 1 };
+  }
+
+  function image() {
+    // (?t=7.5 dans le lien : image figée à cet instant du scénario)
+    const fige = new URLSearchParams(location.search).get("t"), t = fige !== null ? Number(fige) : performance.now() / 1000;
+    if (liste) {
+      const p = liste.boss[qui.value], im = p.images[photo.value] || p.images[0], sc = scenario(t);
+      document.getElementById("phase").textContent = sc.nom;
+      const cible = { x: 25 + Math.cos(t * 0.9) * 15, y: 110 + Math.sin(t * 1.3) * 80 };
+      for (const s of toiles) {
+        const ctx = s.ctx;
+        ctx.clearRect(0, 0, W, H);
+        const v = { ctx, e: 1, sx: x => x, sy: y => H - y, cam: -500, maintenant: t * 1000, cible };
+        const g = { ...placerTete(im, HAUTEUR, 150, 125, ...centreVisage), ...sc, ouvertureMax: HAUTEUR * 0.2, echelle: 1, alpha: 1, style: s.n };
+        dessinerTeteBoss(g, v);
+        // (comme en jeu : points rouges pendant l'alerte, par-dessus tous les styles)
+        if (g.alerte > 0.3) for (const o of g.yeux) pointRouge(ctx, o.x, H - o.y, (3 + 8 * g.alerte) * 0.5);
+        ctx.fillStyle = "#9ca3af"; ctx.beginPath(); ctx.arc(cible.x, H - cible.y, 9, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+</script>
+</body>
+</html>

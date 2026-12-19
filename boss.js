@@ -241,6 +241,7 @@ function etatA(b, [p]) {
   const g = placerTete(ex.image, A_VISAGE, b.cam + VUE_L + (1 - arrivee) * 500, A_HAUTEUR_BOUCHE + A_OUVERTURE / 2,
                        v => v.droite, v => v.bouche.y);
   b.tetes.push({ ...g, ...ex, ouvertureMax: A_OUVERTURE, echelle: 1, alpha: 1, touchable: arrivee >= 1, blesse: arrivee >= 1,
+                 alerte: att && att.source === "yeux" ? Math.min(1, att.t / A_ALERTE_S) : 0,
                  voix: att ? null : voixExpression(p, b.t, b.k, 0) });
   if (att) b.laser = { ...att, rayons: att.source === "yeux" ? g.yeux : [{ x: g.bouche.x, y: A_HAUTEUR_BOUCHE }] };
 }
@@ -392,9 +393,12 @@ function dessinerTeteBoss(g, v) {
   ctx.translate(X0, Y0 + tremble); ctx.scale(g.echelle * pop, g.echelle * pop); ctx.translate(-X0, -Y0);
   if (g.cornes) dessinerCornes(g, v);
   const X = sx(g.x0), Y = sy(g.yHaut), photo = g.fichier ? imageTete(g.fichier) : null;
-  const ecart = g.ouverture * g.ouvertureMax * e;
-  if (photo) dessinerMarionnette(ctx, photo, g.v, X, Y, S, ecart, g.ouverture, e * Math.max(0.4, g.S / 600));
-  else dessinerVisageSimple(ctx, g.v, X, Y, S, ecart);
+  const style = g.style ?? styleAnimation();
+  const ecart = (style ? douceur(g.ouverture) : g.ouverture) * g.ouvertureMax * e;
+  const ep = e * Math.max(0.4, g.S / 600);
+  if (!photo) dessinerVisageSimple(ctx, g.v, X, Y, S, ecart);
+  else if (!style) dessinerMarionnette(ctx, photo, g.v, X, Y, S, ecart, g.ouverture, ep);
+  else STYLES_ANIMATION[style].dessiner({ ctx, photo, vis: g.v, X, Y, S, ecart, o: g.ouverture, e: ep, g, v, t: v.maintenant / 1000 });
   ctx.restore();
   if (g.rire) dessinerRire(g, v);
 }
@@ -444,6 +448,254 @@ function dessinerMarionnette(ctx, photo, v, X, Y, S, ecart, ouverture, e) {
   ctx.drawImage(photo, 0, 0, iw, ih * coupe, X, Y, S, S * coupe);
   trait(yCoupe);
 }
+
+// ---------- Animation des visages : 5 styles à essayer ----------
+// reglages.js : boss.animation (0 = l'ancienne marionnette, 1 à 5 = les nouveaux styles).
+// En local, &anim=N dans le lien l'emporte, pour comparer. Page de comparaison :
+// outils/animations.html.
+function styleAnimation() {
+  const n = typeof EN_LOCAL !== "undefined" && EN_LOCAL && params.get("anim") !== null ? Number(params.get("anim")) : R_BOSS.animation;
+  return Number.isInteger(n) && n >= 0 && n <= 5 ? n : 0;
+}
+const douceur = (o) => o * o * (3 - 2 * o);   // la mâchoire accélère puis ralentit
+
+// Clignement naturel : 0 = ouvert, 1 = fermé. Chaque tête a son rythme (parfois deux de suite).
+function clignement(g, t) {
+  const graine = (g.cx * 7.31 + g.cy * 3.17) % 10, per = 3.1 + (graine % 1.7);
+  const p = (t + graine) % per, d = 0.16;
+  const un = p < d ? Math.sin(p / d * Math.PI) : 0;
+  const deux = graine > 6 && p > 0.3 && p < 0.3 + d ? Math.sin((p - 0.3) / d * Math.PI) : 0;
+  return Math.max(un, deux);
+}
+// Œil en coordonnées d'écran (dans l'image : centre, demi-largeur, demi-hauteur)
+function oeilEcran(o, X, Y, S) {
+  return { x: X + o.x * S, y: Y + o.y * S, l: Math.max(o.l * S * 0.62, 6), h: Math.max(o.h * S * 1.5, o.l * S * 0.32, 4) };
+}
+// Paupières couleur de peau qui descendent sur les yeux (ferme : de 0 à 1)
+function paupieres(ctx, vis, X, Y, S, ferme, e) {
+  if (ferme < 0.03) return;
+  for (const o of vis.yeux) {
+    const { x, y, l, h } = oeilEcran(o, X, Y, S), bas = y - h + 2 * h * ferme;
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(x, y, l * 1.12, h * 1.15, 0, 0, Math.PI * 2); ctx.clip();
+    const d = ctx.createLinearGradient(0, y - h, 0, bas);
+    d.addColorStop(0, vis.peau); d.addColorStop(1, ombrer(vis.peau, 0.82));
+    ctx.fillStyle = d; ctx.fillRect(x - l * 1.2, y - h * 1.2, l * 2.4, bas - (y - h * 1.2));
+    ctx.strokeStyle = "#2a1a14"; ctx.lineWidth = Math.max(1.5, 2.2 * e);
+    ctx.beginPath(); ctx.moveTo(x - l, bas - h * 0.1); ctx.quadraticCurveTo(x, bas + h * 0.25, x + l, bas - h * 0.1); ctx.stroke();
+    ctx.restore();
+  }
+}
+function ombrer(hex, k) {
+  const n = parseInt(hex.slice(1), 16), c = (s) => Math.round(((n >> s) & 255) * k);
+  return "rgb(" + c(16) + "," + c(8) + "," + c(0) + ")";
+}
+// Yeux qui brillent (rouge) : alerte avant un laser, colère...
+function yeuxBrillants(ctx, vis, X, Y, S, force, t) {
+  if (force < 0.02) return;
+  for (const o of vis.yeux) {
+    const { x, y, l } = oeilEcran(o, X, Y, S), r = l * (0.9 + 0.5 * force) * (1 + 0.08 * Math.sin(t * 30));
+    const d = ctx.createRadialGradient(x, y, 0, x, y, r * 1.8);
+    d.addColorStop(0, "rgba(255,255,255," + force + ")"); d.addColorStop(0.2, "rgba(255,60,40," + force + ")");
+    d.addColorStop(1, "rgba(255,0,0,0)");
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = d;
+    ctx.beginPath(); ctx.arc(x, y, r * 1.8, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+}
+// Œil grossi : on redessine la zone de l'œil de la photo, agrandie, avec un bord fondu
+function oeilGrossi(ctx, photo, vis, X, Y, S, k) {
+  if (k < 1.02) return;
+  const iw = photo.naturalWidth, ih = photo.naturalHeight;
+  for (const o of vis.yeux) {
+    const { x, y, l, h } = oeilEcran(o, X, Y, S), L = l * 1.5, H = Math.max(h * 1.7, L * 0.7);
+    const m = toileTemp(Math.ceil(L * 2 * k), Math.ceil(H * 2 * k)), c = m.getContext("2d");
+    c.drawImage(photo, (x - X - L) / S * iw, (y - Y - H) / S * ih, L * 2 / S * iw, H * 2 / S * ih, 0, 0, m.width, m.height);
+    const f = c.createRadialGradient(m.width / 2, m.height / 2, Math.min(m.width, m.height) * 0.3, m.width / 2, m.height / 2, Math.min(m.width, m.height) * 0.5);
+    f.addColorStop(0, "rgba(0,0,0,1)"); f.addColorStop(1, "rgba(0,0,0,0)");
+    c.globalCompositeOperation = "destination-in"; c.fillStyle = f; c.fillRect(0, 0, m.width, m.height);
+    ctx.drawImage(m, x - L * k, y - H * k);
+  }
+}
+const toilesTemp = [];
+function toileTemp(w, h) {
+  let c = toilesTemp.find(c => !c.pris && c.width >= w && c.height >= h);
+  if (!c) { c = document.createElement("canvas"); c.width = Math.max(w, 64); c.height = Math.max(h, 64); toilesTemp.push(c); }
+  c.width = w; c.height = h;   // (remet aussi à zéro)
+  return c;
+}
+
+// Intérieur de la bouche : fond, dents (haut et/ou bas), langue
+function interieurBouche(ctx, cx, y0, demi, haut, e, t, opt = {}) {
+  if (haut < 1) return;
+  ctx.save();
+  ctx.beginPath();
+  if (opt.ovale) ctx.ellipse(cx, y0 + haut / 2, demi, haut / 2 + 2 * e, 0, 0, Math.PI * 2);
+  else ctx.roundRect(cx - demi, y0 - 2 * e, demi * 2, haut + 4 * e, Math.min(demi, haut / 2 + 6 * e));
+  if (opt.lumiere) {
+    ctx.save(); ctx.shadowColor = "rgba(255,120,30,0.9)"; ctx.shadowBlur = 30 * e;
+    const d = ctx.createRadialGradient(cx, y0 + haut / 2, 0, cx, y0 + haut / 2, Math.max(demi, haut));
+    d.addColorStop(0, "#fffbe0"); d.addColorStop(0.35, "#ffb02e"); d.addColorStop(1, "#b3120a");
+    ctx.fillStyle = d; ctx.fill(); ctx.restore();
+  } else {
+    const d = ctx.createLinearGradient(0, y0, 0, y0 + haut);
+    d.addColorStop(0, "#160202"); d.addColorStop(1, "#4a0d12");
+    ctx.fillStyle = d; ctx.fill();
+  }
+  ctx.clip();
+  const n = 6, l = demi * 1.6 / n, hd = Math.min(haut * 0.24, 11 * e);
+  ctx.fillStyle = opt.lumiere ? "rgba(255,250,235,0.95)" : "#f4efe2";
+  for (let i = 0; i < n; i++) ctx.fillRect(cx - demi * 0.8 + i * l + e, y0 - 2 * e, l - 2 * e, hd + 2 * e);
+  if (opt.dentsBas) for (let i = 0; i < n - 1; i++) ctx.fillRect(cx - demi * 0.66 + i * l + e, y0 + haut - hd * 0.8, l - 2 * e, hd);
+  if (!opt.lumiere) {
+    ctx.fillStyle = "#c2414e";
+    const bouge = Math.sin(t * 7) * demi * 0.08;
+    ctx.beginPath(); ctx.ellipse(cx + bouge, y0 + haut + 2 * e, demi * 0.6, Math.min(haut * 0.42, 22 * e), 0, Math.PI, 0); ctx.fill();
+    ctx.strokeStyle = "rgba(90,10,20,0.6)"; ctx.lineWidth = Math.max(1, 1.5 * e);
+    ctx.beginPath(); ctx.moveTo(cx + bouge, y0 + haut + 2 * e); ctx.lineTo(cx + bouge, y0 + haut - Math.min(haut * 0.3, 14 * e)); ctx.stroke();
+  }
+  ctx.restore();
+}
+// Mesures communes de la bouche
+function mesuresBouche(vis, X, Y, S) {
+  const coupe = vis.bouche.y, yCoupe = Y + S * coupe, cx = X + S * vis.bouche.x;
+  const demi = S * Math.max(vis.bouche.l, 0.14) * 0.72;
+  return { coupe, yCoupe, cx, demi, xG: X + S * vis.gauche, xD: X + S * vis.droite };
+}
+
+const STYLES_ANIMATION = {
+  // 1. Marionnette soignée : mâchoire plus douce, ombre sous la lèvre, deux rangées de dents,
+  //    langue qui bouge ; les yeux clignent et se plissent quand il rit
+  1: { nom: "Marionnette soignée", dessiner(a) {
+    const { ctx, photo, vis, X, Y, S, ecart, o, e, g, t } = a, iw = photo.naturalWidth, ih = photo.naturalHeight;
+    const { coupe, yCoupe, cx, demi, xG, xD } = mesuresBouche(vis, X, Y, S);
+    if (ecart >= 0.5) {
+      ctx.drawImage(photo, 0, Math.max(0, ih * coupe - 2), iw, 3, X, yCoupe - 1, S, ecart + S * 0.06 * o);
+      interieurBouche(ctx, cx, yCoupe, demi, ecart, e, t, { dentsBas: true });
+      ctx.save();
+      ctx.translate(xD, yCoupe); ctx.rotate(-o * 0.05); ctx.translate(-xD, -yCoupe);
+      ctx.drawImage(photo, 0, ih * coupe, iw, ih * (1 - coupe), X, yCoupe + ecart, S, S * (1 - coupe));
+      ctx.restore();
+      ctx.drawImage(photo, 0, 0, iw, ih * coupe, X, Y, S, S * coupe);
+      const d = ctx.createLinearGradient(0, yCoupe, 0, yCoupe + 10 * e);
+      d.addColorStop(0, "rgba(0,0,0,0.45)"); d.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = d; ctx.fillRect(cx - demi, yCoupe, demi * 2, Math.min(ecart, 10 * e));
+    } else ctx.drawImage(photo, X, Y, S, S);
+    paupieres(ctx, vis, X, Y, S, Math.max(clignement(g, t), g.rire ? 0.42 : 0), e);
+    yeuxBrillants(ctx, vis, X, Y, S, (g.alerte || 0) * 0.8, t);
+  } },
+
+  // 2. Élastique : pas de coupe nette, la bouche s'ouvre en ovale avec des lèvres et le
+  //    menton s'étire ; les yeux grossissent quand il prépare une attaque
+  2: { nom: "Élastique", dessiner(a) {
+    const { ctx, photo, vis, X, Y, S, ecart, o, e, g, t } = a, iw = photo.naturalWidth, ih = photo.naturalHeight;
+    const { coupe, yCoupe, cx, demi } = mesuresBouche(vis, X, Y, S);
+    if (ecart >= 0.5) {
+      const etire = 1 + 0.12 * o;   // le bas du visage s'allonge un peu
+      ctx.drawImage(photo, 0, Math.max(0, ih * coupe - 2), iw, 3, X, yCoupe - 1, S, ecart + 2);
+      ctx.drawImage(photo, 0, ih * coupe, iw, ih * (1 - coupe), X, yCoupe + ecart * 0.55, S, S * (1 - coupe) * etire);
+      ctx.drawImage(photo, 0, 0, iw, ih * coupe, X, Y, S, S * coupe);
+      const haut = ecart * 1.1, l = demi * (1 + 0.15 * o);
+      interieurBouche(ctx, cx, yCoupe - ecart * 0.2, l, haut, e, t, { ovale: true });
+      ctx.strokeStyle = ombrer(vis.peau, 0.62); ctx.lineWidth = Math.max(2, 5 * e);
+      ctx.beginPath(); ctx.ellipse(cx, yCoupe - ecart * 0.2 + haut / 2, l, haut / 2 + 2 * e, 0, 0, Math.PI * 2); ctx.stroke();
+    } else ctx.drawImage(photo, X, Y, S, S);
+    oeilGrossi(ctx, photo, vis, X, Y, S, 1 + 0.35 * (g.alerte || 0) + (g.rire ? 0.08 * Math.abs(Math.sin(t * 8)) : 0));
+    paupieres(ctx, vis, X, Y, S, Math.max(clignement(g, t), g.rire ? 0.35 : 0), e);
+  } },
+
+  // 3. Cartoon : de grands yeux dessinés qui suivent le joueur, et une bouche de dessin animé
+  3: { nom: "Cartoon", dessiner(a) {
+    const { ctx, photo, vis, X, Y, S, ecart, o, e, g, v, t } = a;
+    ctx.drawImage(photo, X, Y, S, S);
+    const cible = v.cible ? { x: v.sx(v.cible.x), y: v.sy(v.cible.y) } : { x: X - S, y: Y + S * 0.6 };
+    const ferme = Math.max(clignement(g, t), g.rire ? 0.5 : 0);
+    for (const oe of vis.yeux) {
+      const { x, y, l } = oeilEcran(oe, X, Y, S), R = l * 1.05, Ry = R * (1.1 + 0.25 * (g.alerte || 0));
+      ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#1b1b1b"; ctx.lineWidth = Math.max(2, 3.5 * e);
+      ctx.beginPath(); ctx.ellipse(x, y, R, Ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const an = Math.atan2(cible.y - y, cible.x - x), px = x + Math.cos(an) * R * 0.45, py = y + Math.sin(an) * Ry * 0.45;
+      ctx.fillStyle = g.alerte > 0.3 ? "#d10f0f" : "#1b1b1b";
+      ctx.beginPath(); ctx.arc(px, py, R * 0.42, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(px - R * 0.14, py - R * 0.16, R * 0.12, 0, Math.PI * 2); ctx.fill();
+      if (ferme > 0.03) {
+        ctx.save(); ctx.beginPath(); ctx.ellipse(x, y, R, Ry, 0, 0, Math.PI * 2); ctx.clip();
+        ctx.fillStyle = vis.peau; ctx.fillRect(x - R, y - Ry, R * 2, Ry * 2 * ferme);
+        ctx.restore();
+        ctx.beginPath(); ctx.moveTo(x - R, y - Ry + Ry * 2 * ferme); ctx.lineTo(x + R, y - Ry + Ry * 2 * ferme); ctx.stroke();
+      }
+    }
+    const { yCoupe, cx, demi } = mesuresBouche(vis, X, Y, S), haut = Math.max(ecart * 0.9, 3 * e), l = demi * 1.15;
+    const forme = () => {
+      ctx.beginPath(); ctx.moveTo(cx - l, yCoupe); ctx.quadraticCurveTo(cx, yCoupe - 6 * e, cx + l, yCoupe);
+      ctx.quadraticCurveTo(cx + l * 0.8, yCoupe + haut * 1.25, cx, yCoupe + haut * 1.3); ctx.quadraticCurveTo(cx - l * 0.8, yCoupe + haut * 1.25, cx - l, yCoupe);
+      ctx.closePath();
+    };
+    ctx.save();
+    forme(); ctx.fillStyle = "#3a0710"; ctx.fill(); ctx.save(); ctx.clip();
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(cx - l, yCoupe - 6 * e, l * 2, Math.min(haut * 0.3, 14 * e) + 6 * e);
+    ctx.fillStyle = "#e0566a"; ctx.beginPath(); ctx.ellipse(cx, yCoupe + haut * 1.3, l * 0.55, haut * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    forme(); ctx.strokeStyle = "#1b1b1b"; ctx.lineWidth = Math.max(2, 4 * e); ctx.stroke();
+    ctx.restore();
+  } },
+
+  // 4. Muppet : c'est le haut de la tête qui bascule vers l'arrière ; les yeux s'agrandissent
+  //    quand il rit
+  4: { nom: "Muppet", dessiner(a) {
+    const { ctx, photo, vis, X, Y, S, ecart, o, e, g, t, v } = a, iw = photo.naturalWidth, ih = photo.naturalHeight;
+    const { coupe, yCoupe, cx, demi, xG, xD } = mesuresBouche(vis, X, Y, S);
+    // charnière du côté opposé au centre de l'écran (vers l'arrière de la tête)
+    const versDroite = v.sx ? (X + S / 2) > v.sx(v.cam + VUE_L / 2) : true;
+    const xP = versDroite ? xD : xG, sens = versDroite ? 1 : -1, ang = sens * Math.min(0.55, ecart / (S * 0.22));
+    if (ecart >= 0.5) {
+      ctx.drawImage(photo, 0, ih * coupe, iw, ih * (1 - coupe), X, yCoupe, S, S * (1 - coupe));
+      const xLoin = versDroite ? xG : xD, dx = xLoin - xP;
+      const yHautLoin = yCoupe + dx * Math.sin(ang), xHautLoin = xP + dx * Math.cos(ang);
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(xP, yCoupe); ctx.lineTo(xLoin, yCoupe); ctx.lineTo(xHautLoin, yHautLoin); ctx.closePath();
+      ctx.fillStyle = "#2a0408"; ctx.fill(); ctx.clip();
+      ctx.fillStyle = "#c2414e"; ctx.beginPath(); ctx.ellipse(cx, yCoupe, demi * 0.9, Math.min((yCoupe - yHautLoin) * 0.3, 26 * e), 0, Math.PI, 0); ctx.fill();
+      ctx.restore();
+      ctx.save();
+      ctx.translate(xP, yCoupe); ctx.rotate(ang); ctx.translate(-xP, -yCoupe);
+      ctx.drawImage(photo, 0, 0, iw, ih * coupe, X, Y, S, S * coupe);
+      ctx.fillStyle = "#f4efe2";
+      const n = 7, l = demi * 1.7 / n, hd = Math.min(12 * e, ecart * 0.2);
+      for (let i = 0; i < n; i++) ctx.fillRect(cx - demi * 0.85 + i * l + e, yCoupe, l - 2 * e, hd);
+      oeilGrossi(ctx, photo, vis, X, Y, S, 1 + (g.rire ? 0.22 * Math.abs(Math.sin(t * 9)) : 0) + 0.25 * (g.alerte || 0));
+      paupieres(ctx, vis, X, Y, S, clignement(g, t), e);
+      ctx.restore();
+    } else {
+      ctx.drawImage(photo, X, Y, S, S);
+      oeilGrossi(ctx, photo, vis, X, Y, S, 1 + 0.25 * (g.alerte || 0));
+      paupieres(ctx, vis, X, Y, S, clignement(g, t), e);
+    }
+  } },
+
+  // 5. Possédé : la bouche s'ouvre sur une lumière de feu, les yeux rougeoient quand il
+  //    attaque et vacillent quand il rit
+  5: { nom: "Possédé", dessiner(a) {
+    const { ctx, photo, vis, X, Y, S, ecart, o, e, g, t } = a, iw = photo.naturalWidth, ih = photo.naturalHeight;
+    const { coupe, yCoupe, cx, demi, xD } = mesuresBouche(vis, X, Y, S);
+    if (ecart >= 0.5) {
+      ctx.drawImage(photo, 0, Math.max(0, ih * coupe - 2), iw, 3, X, yCoupe - 1, S, ecart + S * 0.06 * o);
+      interieurBouche(ctx, cx, yCoupe, demi, ecart, e, t, { lumiere: true });
+      ctx.save();
+      ctx.translate(xD, yCoupe); ctx.rotate(-o * 0.05); ctx.translate(-xD, -yCoupe);
+      ctx.drawImage(photo, 0, ih * coupe, iw, ih * (1 - coupe), X, yCoupe + ecart, S, S * (1 - coupe));
+      ctx.restore();
+      ctx.drawImage(photo, 0, 0, iw, ih * coupe, X, Y, S, S * coupe);
+      // lueur qui déborde de la bouche
+      ctx.save(); ctx.globalCompositeOperation = "lighter";
+      const r = demi * (1.6 + 0.6 * o), d = ctx.createRadialGradient(cx, yCoupe + ecart / 2, 0, cx, yCoupe + ecart / 2, r);
+      d.addColorStop(0, "rgba(255,150,40," + 0.45 * o + ")"); d.addColorStop(1, "rgba(255,60,0,0)");
+      ctx.fillStyle = d; ctx.beginPath(); ctx.arc(cx, yCoupe + ecart / 2, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    } else ctx.drawImage(photo, X, Y, S, S);
+    paupieres(ctx, vis, X, Y, S, g.rire ? 0 : clignement(g, t), e);
+    const vacille = g.rire ? 0.35 + 0.35 * Math.abs(Math.sin(t * 13)) : 0;
+    yeuxBrillants(ctx, vis, X, Y, S, Math.max(g.alerte || 0, 0.7 * o, vacille), t);
+  } },
+};
 
 function dessinerVisageSimple(ctx, v, X, Y, S, ecart) {
   ctx.fillStyle = v.peau; ctx.strokeStyle = "#1b1b1b"; ctx.lineWidth = Math.max(2, S * 0.012);

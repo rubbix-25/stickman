@@ -19,6 +19,8 @@ window.REGLAGES = {
     entreDeuxS: 60,      // secondes entre la mort d'un boss et l'arrivée du suivant
     vies: 1,             // tirs pour battre un boss (dragon : pour chacune de ses 3 têtes)
     accelerationPct: 20, // chaque boss attaque X % plus vite que le précédent du même type
+    animation: 0,        // style des yeux et de la bouche : 0 = actuel, 1 à 5 = nouveaux
+                         // (comparaison : http://localhost:8000/outils/animations.html)
   },
 
   drones: {
