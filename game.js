@@ -595,6 +595,21 @@ function lancerJeu(nom, tete) {
     pret: false,          // salle d'attente : prêt à lancer la partie
     spectateur: false,    // arrivé pendant une partie : on regarde seulement
   };
+  // Couleurs bien distinctes entre joueurs (teintes de 30 à 330 : jamais de rouge)
+  const ECART_COULEURS = 28;
+  const teinte = c => { const r = /^hsl\((\d+)/.exec(c || ""); return r ? +r[1] : -999; };
+  const ecartTeinte = (a, b) => Math.abs(a - b);
+  function changerCouleur() {
+    const prises = [...autres.values()].map(j => teinte(j.couleur)).filter(t => t >= 0);
+    let mieux = teinte(moi.couleur), score = -1;
+    for (let t = 30; t <= 330; t += 6) {
+      const d = Math.min(999, ...prises.map(p => ecartTeinte(t, p)));
+      if (d > score + 0.5) { score = d; mieux = t; }
+    }
+    if (mieux === teinte(moi.couleur)) return;
+    moi.couleur = maCouleur = `hsl(${mieux}, 70%, 40%)`;
+    try { localStorage.setItem("stickman-couleur", maCouleur); } catch (e) {}
+  }
   let classement = null;  // figé quand tout le monde est éliminé
   const autres = new Map();
   let balles = [];      // { proprio, local, x, y, dir, h, couleur, recu }
@@ -797,6 +812,8 @@ function lancerJeu(nom, tete) {
     j.nom = String(m.nom).slice(0, 16);
     j.tete = typeof m.tete === "string" && tetesDispo.has(m.tete) ? m.tete : "";
     j.couleur = COULEUR_VALIDE.test(m.c) ? m.c : "#1b1b1b";
+    // deux joueurs de couleurs trop proches : celui qui a le plus grand id change la sienne
+    if (m.id < moi.id && ecartTeinte(teinte(moi.couleur), teinte(j.couleur)) < ECART_COULEURS) changerCouleur();
     j.vies = Math.max(0, Math.min(VIES_MAX, m.vies | 0));
     j.score = Math.max(0, m.score | 0);
     j.elimine = !!m.elim;
