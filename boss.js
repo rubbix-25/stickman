@@ -102,7 +102,8 @@ function chargerEquipeBoss(liste, enregistrer) {
     const repos = images.map((_, n) => n).filter(n => !pris.has(n));
     // sons (mp3) : joués quand la personne change d'expression
     const sons = (Array.isArray(p.sons) ? p.sons : []).filter(s => s && /^[a-z0-9_-]{1,60}\.mp3$/.test(s.fichier)).map(s => ({ fichier: s.fichier, v: String(s.v) }));
-    equipeBoss.push({ images, roles, repos, sons, prochainSon: 0 });
+    const animation = Number.isInteger(p.animation) && p.animation >= 0 && p.animation <= 5 ? p.animation : undefined;
+    equipeBoss.push({ images, roles, repos, sons, prochainSon: 0, animation });
   }
 }
 
@@ -241,7 +242,7 @@ function etatA(b, [p]) {
   const g = placerTete(ex.image, A_VISAGE, b.cam + VUE_L + (1 - arrivee) * 500, A_HAUTEUR_BOUCHE + A_OUVERTURE / 2,
                        v => v.droite, v => v.bouche.y);
   b.tetes.push({ ...g, ...ex, ouvertureMax: A_OUVERTURE, echelle: 1, alpha: 1, touchable: arrivee >= 1, blesse: arrivee >= 1,
-                 alerte: att && att.source === "yeux" ? Math.min(1, att.t / A_ALERTE_S) : 0,
+                 alerte: att && att.source === "yeux" ? Math.min(1, att.t / A_ALERTE_S) : 0, stylePerso: p && p.animation,
                  voix: att ? null : voixExpression(p, b.t, b.k, 0) });
   if (att) b.laser = { ...att, rayons: att.source === "yeux" ? g.yeux : [{ x: g.bouche.x, y: A_HAUTEUR_BOUCHE }] };
 }
@@ -267,7 +268,7 @@ function etatB(b, [p]) {
   const g = placerTete(x3[tire ? "attaque" : n % 2 ? "autre" : "rire"], B_VISAGE, x + cote * dehors * B_RECUL, y, ...centreVisage);
   b.tetes.push({ ...g, dans: tire ? u - B_ONDE_A_S : u, rire: RIRES[rire], duree: B_VISIBLE_S - B_SORTIE_S, tRire,
     ouverture: tire ? 1 : 0.2 + 0.6 * Math.abs(Math.sin(u * 9)), ouvertureMax: B_VISAGE * 0.2, echelle: 1, alpha: 1,
-    touchable: dehors < 0.3, blesse: enPlace, voix: tire ? null : { p, cle: "voix" + b.k + ":b:" + n } });
+    touchable: dehors < 0.3, blesse: enPlace, stylePerso: p && p.animation, voix: tire ? null : { p, cle: "voix" + b.k + ":b:" + n } });
   if (tire && !violette) {
     const rmax = Math.hypot(VUE_L / 2 - coin[0], VUE_H / 2 - SOL_MARGE - coin[1]), f = (u - B_ONDE_A_S) / B_ONDE_S;
     if (f <= 1) b.ondes.push({ cle: "onde" + b.k + ":" + n, x, y, r: rmax * f, reste: 1 - f });
@@ -322,7 +323,7 @@ function etatC(b, qui, infos) {
     const ex = crache
       ? { image: trio(qui[i], b.k).attaque, dans: avant < ouvre ? ouvre - avant : ouvre + u, ouverture: avant < ouvre ? 1 - avant / ouvre : 1 - u / ferme }
       : expression(qui[i], b.t + i * 0.7, b.k, i + 1);
-    if (vivante) b.tetes.push({ i, ...placerTete(ex.image, C_VISAGE, pos.x, pos.y, ...centreVisage), ...ex, ouvertureMax: C_VISAGE * 0.22, echelle: 1, alpha: 1, touchable: pret, blesse: pret, cornes: true,
+    if (vivante) b.tetes.push({ i, ...placerTete(ex.image, C_VISAGE, pos.x, pos.y, ...centreVisage), ...ex, ouvertureMax: C_VISAGE * 0.22, echelle: 1, alpha: 1, touchable: pret, blesse: pret, cornes: true, stylePerso: qui[i] && qui[i].animation,
                                voix: crache ? null : voixExpression(qui[i], b.t + i * 0.7, b.k, i + 1) });
     // ses boules encore en vol
     for (let m = n; m >= 0; m--) {
@@ -393,7 +394,7 @@ function dessinerTeteBoss(g, v) {
   ctx.translate(X0, Y0 + tremble); ctx.scale(g.echelle * pop, g.echelle * pop); ctx.translate(-X0, -Y0);
   if (g.cornes) dessinerCornes(g, v);
   const X = sx(g.x0), Y = sy(g.yHaut), photo = g.fichier ? imageTete(g.fichier) : null;
-  const style = g.style ?? styleAnimation();
+  const style = g.style ?? styleAnimation(g.stylePerso);
   const ecart = (style ? douceur(g.ouverture) : g.ouverture) * g.ouvertureMax * e;
   const ep = e * Math.max(0.4, g.S / 600);
   if (!photo) dessinerVisageSimple(ctx, g.v, X, Y, S, ecart);
@@ -453,9 +454,10 @@ function dessinerMarionnette(ctx, photo, v, X, Y, S, ecart, ouverture, e) {
 // reglages.js : boss.animation (0 = l'ancienne marionnette, 1 à 5 = les nouveaux styles).
 // En local, &anim=N dans le lien l'emporte, pour comparer. Page de comparaison :
 // outils/animations.html.
-function styleAnimation() {
-  const n = typeof EN_LOCAL !== "undefined" && EN_LOCAL && params.get("anim") !== null ? Number(params.get("anim")) : R_BOSS.animation;
-  return Number.isInteger(n) && n >= 0 && n <= 5 ? n : 0;
+const styleValide = (n) => Number.isInteger(n) && n >= 0 && n <= 5;
+function styleAnimation(perso) {
+  const lien = typeof EN_LOCAL !== "undefined" && EN_LOCAL && params.get("anim") !== null ? Number(params.get("anim")) : NaN;
+  return styleValide(lien) ? lien : styleValide(perso) ? perso : styleValide(R_BOSS.animation) ? R_BOSS.animation : 1;
 }
 const douceur = (o) => o * o * (3 - 2 * o);   // la mâchoire accélère puis ralentit
 
@@ -564,8 +566,8 @@ function mesuresBouche(vis, X, Y, S) {
 
 const STYLES_ANIMATION = {
   // 1. Marionnette soignée : mâchoire plus douce, ombre sous la lèvre, deux rangées de dents,
-  //    langue qui bouge ; les yeux clignent et se plissent quand il rit
-  1: { nom: "Marionnette soignée", dessiner(a) {
+  //    langue qui bouge ; les yeux clignent (bouche fermée seulement) et rougeoient avant un laser
+  1: { nom: "Marionnette soignée", dessiner(a) {   // (style par défaut)
     const { ctx, photo, vis, X, Y, S, ecart, o, e, g, t } = a, iw = photo.naturalWidth, ih = photo.naturalHeight;
     const { coupe, yCoupe, cx, demi, xG, xD } = mesuresBouche(vis, X, Y, S);
     if (ecart >= 0.5) {
@@ -580,7 +582,8 @@ const STYLES_ANIMATION = {
       d.addColorStop(0, "rgba(0,0,0,0.45)"); d.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = d; ctx.fillRect(cx - demi, yCoupe, demi * 2, Math.min(ecart, 10 * e));
     } else ctx.drawImage(photo, X, Y, S, S);
-    paupieres(ctx, vis, X, Y, S, Math.max(clignement(g, t), g.rire ? 0.42 : 0), e);
+    // les yeux ne clignent que bouche fermée : quand il rit ou parle, on garde ses vrais yeux
+    if (!g.rire && o < 0.02) paupieres(ctx, vis, X, Y, S, clignement(g, t), e);
     yeuxBrillants(ctx, vis, X, Y, S, (g.alerte || 0) * 0.8, t);
   } },
 

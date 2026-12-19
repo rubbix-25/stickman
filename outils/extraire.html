@@ -363,7 +363,9 @@ async function lancer(toutRefaire) {
     }
     // rôles des expressions ; sans consigne, tout sert d'expression
     const r = {}; for (const k of ["yeux", "bouche", "ha", "he", "ho"]) r[k] = (rp[k] || []).map(f => images.findIndex(i => i.source === f)).filter(i => i >= 0);
-    if (images.length) boss.push({ images: images.map(({ source, ...i }) => i), roles: r, sons });
+    // "animation" (roles.json) : style d'animation des yeux et de la bouche propre à la personne
+    const animation = Number.isInteger(rp.animation) ? rp.animation : undefined;
+    if (images.length) boss.push({ images: images.map(({ source, ...i }) => i), roles: r, sons, animation });
   }
   await demander("tetes/liste.json", { method: "POST", body: JSON.stringify({ tetes, boss }, null, 1) });
   // tout est prêt : le serveur sauvegarde l'ancien dossier tetes/ puis le remplace
