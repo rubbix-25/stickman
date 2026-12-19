@@ -51,7 +51,7 @@ const C_VISAGE = 112;
 const C_TETES = [[765, 400], [680, 240], [775, 95]];
 const C_CORPS = { x: 1020, y: 175, rx: 150, ry: 175 };
 const C_CADENCE_S = 3;                 // premier dragon : une boule toutes les 3 s par tête (en décalé)
-const C_ACCELERATION = 1.5;            // chaque dragon suivant tire 50 % plus vite que le précédent
+const C_ACCELERATION = 1.2;            // chaque dragon suivant tire 20 % plus vite que le précédent
 const C_CADENCE_MIN_S = 0.25;          // garde-fou : jamais plus d'une boule par 0,25 s et par tête
 // intervalle entre deux boules d'une tête, pour le boss n° k (selon le nombre de dragons déjà passés)
 function cadenceC(k) {
@@ -115,12 +115,14 @@ function melanger(n, ...graine) {
 }
 // Les types tournent dans l'ordre A, B, C, A... Les personnes aussi, dans un ordre tiré au
 // sort à chaque partie : une série A + B + C utilise les 5 suivantes (1 + 1 + 3). Dès 4
-// personnes, deux boss qui se suivent n'ont donc jamais quelqu'un en commun.
+// personnes, deux boss qui se suivent n'ont donc jamais quelqu'un en commun, et dès 6,
+// un dragon n'a aucune tête du dragon précédent.
 function planBoss(k) {
   const force = bossForce(), type = force || "ABC"[k % 3], n = equipeBoss.length;
   if (!n) return { type, qui: [null, null, null] };
   const ordre = melanger(n, monde.graine, 502);
-  const debut = force ? k : Math.floor(k / 3) * 5 + k % 3;
+  // (forcé en C : chaque dragon prend les 3 personnes suivantes, donc 3 têtes nouvelles)
+  const debut = force === "C" ? k * 3 : force ? k : Math.floor(k / 3) * 5 + k % 3;
   return { type, qui: (type === "C" ? [0, 1, 2] : [0]).map(i => equipeBoss[ordre[(debut + i) % n]]) };
 }
 // Nombre de 0 à n - 1, identique pour tous (passe par aleatoire() : les derniers chiffres
