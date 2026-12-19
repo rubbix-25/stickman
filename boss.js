@@ -28,7 +28,7 @@ const BOSS_ARRIVEE_S = 1.5;            // types A et C : ils glissent depuis la 
 const A_VISAGE = 330;                  // hauteur du visage (front -> menton)
 const A_OUVERTURE = 66;                // ouverture max de la mâchoire
 const A_PREMIERE_ATTAQUE_S = 6, A_INTERVALLE_S = 15;
-const A_ALERTE_S = 2.6;                // la bouche ou les yeux s'animent pendant 2,6 s avant le laser
+const A_ALERTE_S = 2.0;                // la bouche ou les yeux s'animent pendant 2 s avant le laser
 const A_LASER_S = 5;
 const A_LASER_VIES_MAX = 2;            // vies qu'un laser peut retirer (2 s d'invincibilité entre deux)
 const LASER_EPAISSEUR = 84;            // épaisseur dessinée
@@ -57,10 +57,10 @@ const C_CORPS = { x: 1020, y: 175, rx: 150, ry: 175 };
 const C_CADENCE_S = 3;                 // premier dragon : une boule toutes les 3 s par tête (en décalé)
 
 // Chaque boss attaque 15 % plus vite que le boss précédent du même type, avec un plafond
-// (A : un laser au plus toutes les 8,6 s ; B : un passage au plus toutes les 2,85 s ;
+// (A : un laser au plus toutes les 7,5 s ; B : un passage au plus toutes les 2,85 s ;
 // C : une boule au plus toutes les 0,25 s par tête).
 const BOSS_ACCELERATION = 1 + nombre(R_BOSS.accelerationPct, 15) / 100;
-const VITESSE_MAX = { A: 1.75, B: 2, C: 12 };   // (A : un laser doit finir avant le suivant)
+const VITESSE_MAX = { A: 2, B: 2, C: 12 };     // (A : un laser doit finir avant le suivant)
 // combien de fois plus vite que le premier boss de son type va le boss n° k
 function vitesseBoss(k) {
   const type = planBoss(k).type;
@@ -267,7 +267,8 @@ function etatB(b, [p]) {
   const x3 = trio(p, b.k), rit = !tire && tirage(2, b.k, n, 74) === 0;   // rit une apparition sur 2
   const g = placerTete(x3[tire ? "attaque" : rit ? "rire" : "autre"], B_VISAGE, x + cote * dehors * B_RECUL, y, ...centreVisage);
   b.tetes.push({ ...g, dans: tire ? u - B_ONDE_A_S : u, rire: rit ? RIRES[rire] : null, duree: B_VISIBLE_S - B_SORTIE_S, tRire,
-    ouverture: tire ? 1 : rit ? 0.2 + 0.6 * Math.abs(Math.sin(u * 9)) : 0, ouvertureMax: B_VISAGE * 0.2, echelle: 1, alpha: 1,
+    secoue: tire ? Math.min(1, (u - B_ONDE_A_S) / 0.08) * Math.max(0, 1 - (u - B_ONDE_A_S) / (B_ONDE_S * 1.1)) : 0,
+    ouverture: tire ? 0 : rit ? 0.2 + 0.6 * Math.abs(Math.sin(u * 9)) : 0, ouvertureMax: B_VISAGE * 0.2, echelle: 1, alpha: 1,
     touchable: dehors < 0.3, blesse: enPlace, stylePerso: p && p.animation, voix: tire ? null : { p, cle: "voix" + b.k + ":b:" + n } });
   if (tire && !violette) {
     const rmax = Math.hypot(VUE_L / 2 - coin[0], VUE_H / 2 - SOL_MARGE - coin[1]), f = (u - B_ONDE_A_S) / B_ONDE_S;
@@ -391,7 +392,10 @@ function dessinerTeteBoss(g, v) {
   ctx.save();
   ctx.globalAlpha = g.alpha;
   const X0 = sx(g.cx), Y0 = sy(g.cy);
-  ctx.translate(X0, Y0 + tremble); ctx.scale(g.echelle * pop, g.echelle * pop); ctx.translate(-X0, -Y0);
+  ctx.translate(X0, Y0 + tremble); ctx.scale(g.echelle * pop, g.echelle * pop);
+  // boss B qui tire : la tête se secoue, penchée de droite à gauche (pivot sous le menton)
+  if (g.secoue) { const bas = g.ry * 0.8 * e; ctx.translate(0, bas); ctx.rotate(Math.sin(g.dans * 22) * 0.2 * g.secoue); ctx.translate(0, -bas); }
+  ctx.translate(-X0, -Y0);
   if (g.cornes) dessinerCornes(g, v);
   const X = sx(g.x0), Y = sy(g.yHaut), photo = g.fichier ? imageTete(g.fichier) : null;
   const style = g.style ?? styleAnimation(g.stylePerso);
