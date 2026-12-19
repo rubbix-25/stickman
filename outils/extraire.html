@@ -143,7 +143,9 @@ function decouper(outils, c, L, reglage) {
   const garde = reglage.garder || "";             // "chapeau" : on garde ce qui est porté sur la tête
   const z = { haut: reglage.haut ?? (garde ? 2.2 : 0.75), cote: reglage.cote ?? (garde ? 1.2 : 0.75), bas: reglage.bas ?? 0.06 };
   const x0 = cx - W * (0.5 + (reglage.gauche ?? z.cote)), x1 = cx + W * (0.5 + (reglage.droite ?? z.cote));
-  const y0 = front.y - H * z.haut, y1 = menton.y + H * (reglage.cheveux ?? 0.55), sourcils = front.y + H * 0.33;
+  const sourcils = front.y + H * 0.33, y0 = front.y - H * z.haut;
+  // objets désignés à la main sous le visage (écharpe, paille...) : on descend jusqu'à objetBas
+  const y1 = Math.max(menton.y + H * (reglage.cheveux ?? 0.55), reglage.objetBas ? sourcils + H * reglage.objetBas : 0);
 
   // objets désignés à la main (chapeau...) : segmentation à partir d'un point
   let objet = null;
@@ -158,14 +160,15 @@ function decouper(outils, c, L, reglage) {
   for (let p = 0; p < n * n; p++) {
     const x = p % n, y = (p / n) | 0;
     if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+    const o = objet && y < sourcils + H * (reglage.objetBas ?? 0) ? objet[p] : 0;   // objet désigné ici
     // sous le menton, la découpe suit un arrondi (pas de cou)
     if (y > menton.y - H * 0.25) {
       const u = (x - menton.x) / (W * 0.62), v = (y - (menton.y - H * 0.25)) / (H * (0.25 + z.bas));
-      if (Math.abs(u) < 1 && u * u + v * v > 1 && conf[1][p] < 0.5) continue;
-      if (y > menton.y + H * z.bas && conf[1][p] < 0.5) continue;        // plus bas : cheveux seulement
+      if (Math.abs(u) < 1 && u * u + v * v > 1 && conf[1][p] < 0.5 && o < 0.5) continue;
+      if (y > menton.y + H * z.bas && conf[1][p] < 0.5 && o < 0.5) continue;   // plus bas : cheveux (ou objet) seulement
       // cheveux longs : ils descendent plus bas, en s'arrondissant (pas de coupe droite)
       const a = (x - cx) / (W * 1.35), b = (y - menton.y) / (H * 0.5);
-      if (b > 0 && a * a + b * b > 1) continue;
+      if (b > 0 && a * a + b * b > 1 && o < 0.5) continue;
     }
     let q = conf[1][p] + conf[3][p];
     const surLeVisage = y > front.y - H * 0.05 && y < menton.y - H * 0.35 && Math.abs(x - cx) < W * 0.68;
@@ -173,7 +176,7 @@ function decouper(outils, c, L, reglage) {
     if (garde && (y < sourcils || aCote)) q += conf[5][p] + conf[4][p];            // chapeau, bonnet, casque
     else if (garde === "casque" && Math.abs(x - cx) < W * 0.75) q += conf[5][p] + conf[4][p] * 0.5; // sangles
     else if (surLeVisage) q += conf[5][p];                               // lunettes
-    if (objet && y < sourcils + H * (reglage.objetBas ?? 0)) q = Math.max(q, objet[p]);
+    q = Math.max(q, o);
     prob[p] = Math.min(1, q); dur[p] = q > 0.5 ? 1 : 0;
   }
   // on gomme les fines excroissances, on garde le morceau qui contient le visage
@@ -240,20 +243,19 @@ async function lancer() {
     const zoneRes = document.createElement("div"); zoneRes.className = "resultats"; sortie.appendChild(zoneRes);
     const images = []; let num = 0;
     for (const { fichier } of photos.filter(p => p.personne === personne)) {
-      const joueur = /^player\./i.test(fichier), n = joueur ? null : num++;
+      const joueur = /^player[._]/i.test(fichier), n = joueur ? null : num++;
       const reglage = { ...((rp.reglages || {})[fichier] || {}) };
-      if (/^instruction/i.test(fichier) && !reglage.garder) reglage.garder = /casque/i.test(fichier) ? "casque" : "chapeau";
+      // consigne dans le nom : on garde ce qui est porté sur la tête (les objets sous le visage
+      // se désignent dans roles.json avec "points" et "objetBas")
+      if (/instruction/i.test(fichier) && reglage.garder === undefined && /chapeau|bonn?et|casque|capuche|cornes/i.test(fichier)) {
+        reglage.garder = /casque/i.test(fichier) ? "casque" : "chapeau";
+      }
       etat.textContent = personne + " : " + fichier;
       const fig = document.createElement("figure"); zoneRes.appendChild(fig);
       const legende = document.createElement("figcaption");
       try {
         if (reglage.ignorer) { legende.textContent = n + " : ignorée"; fig.appendChild(legende); continue; }
-        let img = await createImageBitmap(await (await demander("../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(fichier))).blob());
-        // "miroir" : inverse gauche et droite (la tête d'un joueur doit regarder vers la droite)
-        if (reglage.miroir) {
-          const m = toile(img.width, img.height), x = m.getContext("2d");
-          x.translate(img.width, 0); x.scale(-1, 1); x.drawImage(img, 0, 0); img = m;
-        }
+        const img = await createImageBitmap(await (await demander("../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(fichier))).blob());
         const f = trouverVisage(outils.reperes, img);
         if (!f) throw new Error("aucun visage trouvé");
         // (on réessaie avec un autre cadrage si le visage n'est pas retrouvé)
@@ -264,7 +266,14 @@ async function lancer() {
           if (L) break;
         }
         if (!L) throw new Error("visage perdu après redressement");
-        const { image, visage } = decouper(outils, c, L, reglage);
+        let { image, visage } = decouper(outils, c, L, reglage);
+        // "miroir" : la découpe est retournée (la tête d'un joueur doit regarder vers la droite)
+        if (reglage.miroir) {
+          const m = toile(SORTIE), x = m.getContext("2d"); x.translate(SORTIE, 0); x.scale(-1, 1); x.drawImage(image, 0, 0); image = m;
+          const r = (v) => Math.round((1 - v) * 1000) / 1000;
+          visage = { ...visage, yeux: visage.yeux.map(o => ({ ...o, x: r(o.x) })).reverse(), bouche: { ...visage.bouche, x: r(visage.bouche.x) },
+                     gauche: r(visage.droite), droite: r(visage.gauche) };
+        }
         const blob = await image.convertToBlob({ type: "image/webp", quality: 0.86 });
         const nom = code + "-" + (joueur ? "joueur" : n) + ".webp";
         const rep = await demander("tetes/" + nom, { method: "POST", body: blob });
