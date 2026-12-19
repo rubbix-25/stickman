@@ -281,7 +281,8 @@ async function lancer(toutRefaire) {
     const images = []; let num = 0;
     // sons de la personne (mp3) : copiés tels quels, joués quand ses boss changent d'expression
     const sons = [];
-    for (const { fichier } of photos.filter(p => p.personne === personne && /\.mp3$/i.test(p.fichier))) {
+    // ("sons": false dans roles.json : on ne s'en sert pas)
+    for (const { fichier } of photos.filter(p => p.personne === personne && /\.mp3$/i.test(p.fichier) && rp.sons !== false)) {
       const nom = code + "-son-" + sons.length + ".mp3";
       const corps = await (await demander("../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(fichier))).blob();
       const rep = await demander("tetes/" + nom, { method: "POST", body: corps });

@@ -14,10 +14,14 @@
 // et leurs rôles). Sans photos (lien sans code), on dessine un visage simple.
 // ====================================================================
 
-const BOSS_ACTIFS = true;               // false : pas de boss, sauf avec &boss=A, B ou C dans le lien (en local)
-const BOSS_VIES = 1;                   // (réglage de test) nombre de tirs pour battre un boss (type C : pour chaque tête)
-const BOSS_PREMIER_S = 10;             // (réglage de test) le premier arrive 10 s après le début
-const BOSS_DELAI_S = 2;                // (réglage de test) puis 2 s après chaque victoire
+// Valeurs réglables dans reglages.js (avec, ici, celles à prendre si elles manquent)
+const R_BOSS = (window.REGLAGES || {}).boss || {};
+const nombre = (x, defaut, min = 0) => (typeof x === "number" && isFinite(x) && x >= min ? x : defaut);
+const BOSS_ACTIFS = R_BOSS.actifs !== false;   // false : pas de boss, sauf avec &boss=A, B ou C dans le lien (en local)
+const BOSS_VIES = Math.round(nombre(R_BOSS.vies, 10, 1));     // tirs pour battre un boss (type C : pour chaque tête)
+const BOSS_PREMIER_S = nombre(R_BOSS.premierS, 27);          // le premier arrive après X s
+const BOSS_DELAI_S = nombre(R_BOSS.entreDeuxS, 60);          // puis X s après chaque victoire
+const BOSS_ORDRE = (String(R_BOSS.ordre || "").toUpperCase().match(/[ABC]/g) || ["A", "B", "C"]).join("");
 const BOSS_ARRIVEE_S = 1.5;            // types A et C : ils glissent depuis la droite
 
 // Type A
@@ -55,7 +59,7 @@ const C_CADENCE_S = 3;                 // premier dragon : une boule toutes les 
 // Chaque boss attaque 15 % plus vite que le boss précédent du même type, avec un plafond
 // (A : un laser au plus toutes les 7,5 s ; B : un passage au plus toutes les 2,85 s ;
 // C : une boule au plus toutes les 0,25 s par tête).
-const BOSS_ACCELERATION = 1.15;
+const BOSS_ACCELERATION = 1 + nombre(R_BOSS.accelerationPct, 15) / 100;
 const VITESSE_MAX = { A: 2, B: 2, C: 12 };
 // combien de fois plus vite que le premier boss de son type va le boss n° k
 function vitesseBoss(k) {
@@ -122,16 +126,16 @@ function melanger(n, ...graine) {
   for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
   return l;
 }
-// Les types tournent dans l'ordre A, B, C, A... Les personnes aussi, dans un ordre tiré au
-// sort à chaque partie : une série A + B + C utilise les 5 suivantes (1 + 1 + 3). Dès 4
-// personnes, deux boss qui se suivent n'ont donc jamais quelqu'un en commun, et dès 6,
-// un dragon n'a aucune tête du dragon précédent.
+// Les types suivent l'ordre de reglages.js (A, B, C, A... par défaut). Les personnes
+// tournent aussi, dans un ordre tiré au sort à chaque partie : chaque boss prend les
+// suivantes (1, ou 3 pour un dragon). Avec assez de monde, deux boss qui se suivent
+// n'ont donc jamais quelqu'un en commun, et un dragon jamais une tête du précédent.
 function planBoss(k) {
-  const force = bossForce(), type = force || "ABC"[k % 3], n = equipeBoss.length;
+  const force = bossForce(), type = force || BOSS_ORDRE[k % BOSS_ORDRE.length], n = equipeBoss.length;
   if (!n) return { type, qui: [null, null, null] };
   const ordre = melanger(n, monde.graine, 502);
-  // (forcé en C : chaque dragon prend les 3 personnes suivantes, donc 3 têtes nouvelles)
-  const debut = force === "C" ? k * 3 : force ? k : Math.floor(k / 3) * 5 + k % 3;
+  let debut = 0;   // chaque boss prend les personnes suivantes (1 par tête)
+  for (let j = 0; j < k; j++) debut += (force || BOSS_ORDRE[j % BOSS_ORDRE.length]) === "C" ? 3 : 1;
   return { type, qui: (type === "C" ? [0, 1, 2] : [0]).map(i => equipeBoss[ordre[(debut + i) % n]]) };
 }
 // Nombre de 0 à n - 1, identique pour tous (passe par aleatoire() : les derniers chiffres

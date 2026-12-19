@@ -1,0 +1,46 @@
+// ====================================================================
+// Réglages du jeu
+//
+// On peut changer les valeurs ci-dessous sans toucher au reste du code.
+// Après un changement : recharger la page (Ctrl+F5). Pour que les amis en
+// profitent, il faut remettre le jeu en ligne. Tous les joueurs d'une partie
+// doivent avoir les mêmes réglages (sinon ils ne verraient pas le même monde).
+//
+// Repère : l'écran défile d'un « tronçon » de monde toutes les 20 secondes.
+// ====================================================================
+
+window.REGLAGES = {
+  boss: {
+    actifs: true,        // false : aucun boss
+    ordre: "ABC",        // ordre des types, répété en boucle. A : tête géante à lasers,
+                         // B : tête qui surgit dans un coin, C : dragon à 3 têtes.
+                         // Exemples : "ABC", "AABBC", "CBA", "C" (que des dragons)
+    premierS: 27,        // secondes avant l'arrivée du premier boss
+    entreDeuxS: 60,      // secondes entre la mort d'un boss et l'arrivée du suivant
+    vies: 1,             // tirs pour battre un boss (dragon : pour chacune de ses 3 têtes)
+    accelerationPct: 15, // chaque boss attaque X % plus vite que le précédent du même type
+  },
+
+  drones: {
+    actifs: true,        // false : aucun drone
+    tirS: 1.5,           // un tir de drone violet toutes les X secondes
+  },
+
+  coeurs: {
+    apresS: 46,          // pas de cœur avant X secondes de jeu
+    chancePct: 18,       // ensuite, chance qu'un tronçon (20 s de jeu) contienne un cœur
+  },
+
+  potions: {
+    apresS: 46,          // pas de potion avant X secondes de jeu
+    chancePct: 18,       // ensuite, chance qu'un tronçon contienne une potion
+  },
+
+  trous: {
+    chancePct: 35,       // chance qu'un tronçon ait un trou dans le sol
+  },
+
+  joueurs: {
+    vies: 3,             // vies (cœurs) au début de la partie, et maximum
+  },
+};

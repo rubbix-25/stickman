@@ -32,7 +32,10 @@ const GRAVITE = 1700;
 const HAUTEUR_DEBOUT = 80;      // taille du corps pour les collisions (la tête est à part)
 const HAUTEUR_ACCROUPI = 28;
 
-const VIES_MAX = 3;
+// Valeurs réglables dans reglages.js (avec, ici, celles à prendre si elles manquent)
+const REG = window.REGLAGES || {};
+const regNombre = (x, defaut, min = 0) => (typeof x === "number" && isFinite(x) && x >= min ? x : defaut);
+const VIES_MAX = Math.round(regNombre((REG.joueurs || {}).vies, 3, 1));
 const INVINCIBLE_MS = 2000;     // après avoir été touché
 // Un tir toutes les 2 s ; 1,5 s après une potion, 1 s après deux (jusqu'à la fin de la partie)
 const CADENCES_TIR_MS = [2000, 1500, 1000];
@@ -51,10 +54,10 @@ const RAYON_DRONE = 18;         // pour mes tirs
 const ZONES_DRONE = [{ x0: -31, x1: 31, y0: -2, y1: 8 }, { x0: -10, x1: 10, y0: -9, y1: 6 }];
 const RAYON_TETE = 24;          // la photo est mise à l'échelle d'après ce rayon
 const VITESSE_BALLE_DRONE = 220;       // balles des drones violets (lentes : on peut les esquiver)
-const CADENCE_DRONE_S = 1.5;           // un tir de drone violet toutes les 1,5 s
+const CADENCE_DRONE_S = regNombre((REG.drones || {}).tirS, 1.5, 0.1);   // un tir de drone violet toutes les X s
 const DUREE_BALLE_DRONE_S = 6;
 const RAYON_BALLE_DRONE = 6;
-const DRONES_ACTIFS = false;            // (réglage de test) false : aucun drone
+const DRONES_ACTIFS = (REG.drones || {}).actifs !== false;   // false : aucun drone
 const COULEUR_DRONE = "#dc2626";
 const COULEUR_DRONE_TIREUR = "#7c3aed";
 const CHUTE_MORTELLE = -(50 + 110);    // éliminé une fois sorti par le bas de l'écran
@@ -295,6 +298,10 @@ const monde = {
 };
 
 function tMonde(maintenant = performance.now()) { return maintenant + monde.decalage; }
+// Premier tronçon qui entre à l'écran après X secondes de jeu (réglages « apresS »)
+function tronconApres(s, defaut) {
+  return Math.max(0, Math.ceil((regNombre(s, defaut) * DEFILEMENT + VUE_L) / TRONCON));
+}
 function cameraA(T) { return monde.phase === "attente" ? 0 : Math.max(0, T / 1000 * DEFILEMENT); }
 
 // Salle d'attente : une pièce fixe, quelques plateformes pour s'entraîner, pas de drones
@@ -375,7 +382,7 @@ function genererTroncon(i) {
 
   // Un cœur de temps en temps (à partir du 5e tronçon), posé sur une plateforme
   let coeur = null;
-  if (i >= 4 && r() < 0.18) {
+  if (i >= tronconApres((REG.coeurs || {}).apresS, 46) && r() < regNombre((REG.coeurs || {}).chancePct, 18) / 100) {
     const p = plateformes.length ? plateformes[Math.floor(r() * plateformes.length)] : null;
     coeur = { id: "c" + i, x: p ? p.x + p.w / 2 : debut + TRONCON / 2, y: (p ? p.y : 0) + 28 };
   }
@@ -383,7 +390,7 @@ function genererTroncon(i) {
   // Une potion, aussi rare qu'un cœur, sur une autre plateforme (tirage à part)
   let potion = null;
   const rp = aleatoire(hachage(monde.graine, i, 11));
-  if (potionForcee() ? i >= 1 : i >= 4 && rp() < 0.18) {
+  if (potionForcee() ? i >= 1 : i >= tronconApres((REG.potions || {}).apresS, 46) && rp() < regNombre((REG.potions || {}).chancePct, 18) / 100) {
     const libres = plateformes.filter(p => !coeur || p.x + p.w / 2 !== coeur.x);
     const p = libres.length ? libres[Math.floor(rp() * libres.length)] : null;
     potion = { id: "p" + i, x: p ? p.x + p.w / 2 : debut + TRONCON / 2 + 60, y: (p ? p.y : 0) + 28 };
@@ -392,7 +399,7 @@ function genererTroncon(i) {
   // Un trou dans le sol de temps en temps (assez étroit pour être sauté :
   // un saut couvre environ 300 unités en largeur)
   const trous = [];
-  if (i >= 1 && r() < 0.35) {
+  if (i >= 1 && r() < regNombre((REG.trous || {}).chancePct, 35) / 100) {
     const w = 70 + r() * 50;
     trous.push({ x: debut + 60 + r() * (TRONCON - w - 120), w });
   }
