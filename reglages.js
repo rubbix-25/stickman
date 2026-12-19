@@ -15,11 +15,11 @@ window.REGLAGES = {
     ordre: "ABC",        // ordre des types, répété en boucle. A : tête géante à lasers,
                          // B : tête qui surgit dans un coin, C : dragon à 3 têtes.
                          // Exemples : "ABC", "AABBC", "CBA", "C" (que des dragons)
-    premierS: 27,        // secondes avant l'arrivée du premier boss
-    entreDeuxS: 60,      // secondes entre la mort d'un boss et l'arrivée du suivant
+    premierS: 2,        // secondes avant l'arrivée du premier boss
+    entreDeuxS: 2,      // secondes entre la mort d'un boss et l'arrivée du suivant
     vies: 1,             // tirs pour battre un boss (dragon : pour chacune de ses 3 têtes)
     accelerationPct: 20, // chaque boss attaque X % plus vite que le précédent du même type
-    animation: 1,        // style des yeux et de la bouche : 0 = ancienne marionnette, 1 = marionnette
+    animation: 0,        // style des yeux et de la bouche : 0 = marionnette d'origine, 1 = marionnette
                          // soignée, 2 = élastique, 3 = cartoon, 4 = muppet, 5 = possédé
                          // (une personne peut avoir le sien : "animation" dans pictures/roles.json)
                          // (comparaison : http://localhost:8000/outils/animations.html)
