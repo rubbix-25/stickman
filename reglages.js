@@ -18,11 +18,16 @@ window.REGLAGES = {
     premierS: 27,        // secondes avant l'arrivée du premier boss
     entreDeuxS: 60,      // secondes entre la mort d'un boss et l'arrivée du suivant
     vies: 1,             // tirs pour battre un boss (dragon : pour chacune de ses 3 têtes)
-    accelerationPct: 15, // chaque boss attaque X % plus vite que le précédent du même type
+    accelerationPct: 20, // chaque boss attaque X % plus vite que le précédent du même type
   },
 
   drones: {
     actifs: true,        // false : aucun drone
+    apresS: 0,           // pas de drone avant X secondes de jeu (0 : dès le début)
+    min: 1,              // nombre de drones par tronçon (20 s de jeu) : tiré au hasard
+    max: 4,              //   entre min et max
+    violetsApresS: 26,   // pas de drone violet (ceux qui tirent) avant X secondes de jeu
+    violetsPct: 33,      // ensuite, part des drones qui sont violets
     tirS: 1.5,           // un tir de drone violet toutes les X secondes
   },
 

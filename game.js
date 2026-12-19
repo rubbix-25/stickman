@@ -358,12 +358,13 @@ function genererTroncon(i) {
     if (!gene) plateformes.push({ x, y, w });
   }
 
-  // Drones : à partir du 2e tronçon, 1 à 4 par tronçon.
-  // Certains (violets) tirent vers la gauche, à partir du 4e tronçon.
+  // Drones : à partir du 2e tronçon (ou plus tard, voir reglages.js), entre min et max
+  // par tronçon. Certains (violets) tirent vers la gauche.
   const drones = [];
-  if (i >= 1) {
+  const RD = REG.drones || {}, dMin = Math.round(regNombre(RD.min, 1)), dMax = Math.max(dMin, Math.round(regNombre(RD.max, 4)));
+  if (i >= Math.max(1, regNombre(RD.apresS, 0) > 0 ? tronconApres(RD.apresS, 0) : 1)) {
     const de = r();
-    const nd = de < 0.15 ? 1 : de < 0.55 ? 2 : de < 0.9 ? 3 : 4;   // ≈ 2,5 en moyenne
+    const nd = dMin + Math.min(dMax - dMin, Math.floor(de * (dMax - dMin + 1)));
     for (let k = 0; k < nd; k++) {
       drones.push({
         id: i + "-" + k,
@@ -373,7 +374,7 @@ function genererTroncon(i) {
         amp: 50 + r() * 70,
         periode: 3 + r() * 4,
         phase: r() * Math.PI * 2,
-        tireur: i >= 3 && r() < 0.33,
+        tireur: i >= tronconApres(RD.violetsApresS, 26) && r() < regNombre(RD.violetsPct, 33) / 100,
         cadence: CADENCE_DRONE_S,    // secondes entre deux tirs
         decalTir: r() * CADENCE_DRONE_S,
       });
