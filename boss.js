@@ -470,7 +470,9 @@ const douceur = (o) => o * o * (3 - 2 * o);   // la mâchoire accélère puis ra
 
 // Clignement naturel : 0 = ouvert, 1 = fermé. Chaque tête a son rythme (parfois deux de suite).
 function clignement(g, t) {
-  const graine = (g.cx * 7.31 + g.cy * 3.17) % 10, per = 3.1 + (graine % 1.7);
+  // graine fixe pour une photo (pas sa position : la tête bouge à l'écran, sinon les yeux frétillent)
+  let h = 0; for (const c of g.fichier || "") h = (h * 31 + c.charCodeAt(0)) % 10007;
+  const graine = (h % 1000) / 100, per = 3.1 + (graine % 1.7);
   const p = (t + graine) % per, d = 0.16;
   const un = p < d ? Math.sin(p / d * Math.PI) : 0;
   const deux = graine > 6 && p > 0.3 && p < 0.3 + d ? Math.sin((p - 0.3) / d * Math.PI) : 0;
