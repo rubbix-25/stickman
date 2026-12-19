@@ -212,6 +212,12 @@ function decouper(outils, c, L, reglage) {
   // retouches à la main : rectangles [x0, y0, x1, y1] à effacer (de 0 à 1 dans l'image)
   t.filter = "none"; t.globalCompositeOperation = "destination-out";
   for (const [u0, v0, u1, v1] of reglage.effacer || []) t.fillRect(u0 * SORTIE, v0 * SORTIE, (u1 - u0) * SORTIE, (v1 - v0) * SORTIE);
+  // ou des formes libres, au bord adouci : "effacerForme" : [[[x, y], [x, y], ...], ...]
+  for (const forme of reglage.effacerForme || []) {
+    t.save(); t.filter = "blur(" + Math.round(SORTIE * 0.006) + "px)"; t.beginPath();
+    forme.forEach(([x, y], i) => (i ? t.lineTo : t.moveTo).call(t, x * SORTIE, y * SORTIE));
+    t.closePath(); t.fill(); t.restore();
+  }
 
   // ---- 4) Repères, de 0 à 1 dans l'image de sortie ----
   const r3 = (v) => Math.round(v * 1000) / 1000;
