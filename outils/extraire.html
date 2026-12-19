@@ -19,7 +19,10 @@
 </head>
 <body>
   <h1>Extraction des têtes</h1>
-  <p id="etat">Chargement des modèles…</p>
+  <p>Les nouvelles têtes sont préparées à part. Le dossier <code>tetes/</code> n'est remplacé qu'à la toute fin,
+     et l'ancien est d'abord copié dans <code>pictures/sauvegardes/</code>. Si on ferme la page avant, rien ne change.</p>
+  <p><button id="lancer">Lancer l'extraction</button></p>
+  <p id="etat">En attente : rien ne se passe tant qu'on n'a pas cliqué.</p>
   <div id="sortie"></div>
 
 <script type="module">
@@ -233,7 +236,7 @@ async function lancer() {
   let roles = {};
   try { const r = await demander("../pictures/roles.json"); if (r.ok) roles = await r.json(); } catch (e) {}
   const photos = await (await demander("photos")).json();     // [{ personne, fichier }]
-  await demander("tetes/vider", { method: "POST" });
+  await demander("tetes/commencer", { method: "POST" });      // dossier de préparation, à part
 
   const tetes = [], boss = [];
   const personnes = [...new Set(photos.map(p => p.personne))];
@@ -298,10 +301,18 @@ async function lancer() {
     if (images.length) boss.push({ images: images.map(({ source, ...i }) => i), roles: r });
   }
   await demander("tetes/liste.json", { method: "POST", body: JSON.stringify({ tetes, boss }, null, 1) });
+  // tout est prêt : le serveur sauvegarde l'ancien dossier tetes/ puis le remplace
+  const fin = await (await demander("tetes/terminer", { method: "POST" })).json();
+  if (!fin.ok) throw new Error(fin.erreur || "remplacement refusé");
+  window.extraction.sauvegarde = fin.sauvegarde;
   etat.textContent = `Terminé : ${window.extraction.ok} tête(s), ${window.extraction.echecs.length} échec(s).`;
   window.extraction.fini = true;
 }
-lancer().catch((e) => { etat.className = "erreur"; etat.textContent = "Erreur : " + e.message; window.extraction.fini = true; window.extraction.erreur = e.stack; });
+document.getElementById("lancer").onclick = (ev) => {
+  ev.target.disabled = true;
+  etat.textContent = "Chargement des modèles…";
+  lancer().catch((e) => { etat.className = "erreur"; etat.textContent = "Erreur : " + e.message; window.extraction.fini = true; window.extraction.erreur = e.stack; });
+};
 </script>
 </body>
 </html>

@@ -2,21 +2,30 @@
 
 - Sert les fichiers du jeu, comme `python -m http.server`.
 - GET  /outils/photos          -> liste des photos de pictures/people/<personne>/
-- POST /outils/tetes/vider     -> vide le dossier tetes/
-- POST /outils/tetes/<nom>.webp -> enregistre une tête découpée dans tetes/
-- POST /outils/tetes/liste.json -> enregistre la liste des têtes
+- POST /outils/tetes/commencer  -> prépare un dossier à part (pictures/tetes_en_cours/)
+- POST /outils/tetes/<nom>.webp -> enregistre une tête découpée dans ce dossier à part
+- POST /outils/tetes/liste.json -> enregistre la liste des têtes dans ce dossier à part
+- POST /outils/tetes/terminer   -> copie l'ancien tetes/ dans pictures/sauvegardes/tetes-<date>/,
+                                   puis met les nouvelles têtes à sa place
+
+Le dossier tetes/ n'est donc jamais vidé : une extraction interrompue ne change rien,
+et chaque extraction terminée laisse une sauvegarde de la version d'avant.
 
 Lancement : python outils/serveur.py 8000
 """
 import json
 import os
 import re
+import shutil
 import sys
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PERSONNES = os.path.join(RACINE, "pictures", "people")  # un sous-dossier par personne
 TETES = os.path.join(RACINE, "tetes")
+EN_COURS = os.path.join(RACINE, "pictures", "tetes_en_cours")   # préparation (privé, jamais publié)
+SAUVEGARDES = os.path.join(RACINE, "pictures", "sauvegardes")
 EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
 NOM_VALIDE = re.compile(r"^[a-z0-9_-]{1,60}\.webp$|^liste\.json$")
 
@@ -56,11 +65,30 @@ class Gestionnaire(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         chemin = self.path.split("?")[0]
-        if chemin == "/outils/tetes/vider":
-            os.makedirs(TETES, exist_ok=True)
-            for f in os.listdir(TETES):
-                os.remove(os.path.join(TETES, f))
+        if chemin == "/outils/tetes/commencer":
+            # seul le dossier de préparation est remis à zéro, jamais tetes/
+            shutil.rmtree(EN_COURS, ignore_errors=True)
+            os.makedirs(EN_COURS)
             return self.repondre_json(200, {"ok": True})
+
+        if chemin == "/outils/tetes/terminer":
+            if not os.path.isfile(os.path.join(EN_COURS, "liste.json")):
+                return self.repondre_json(409, {"ok": False, "erreur": "extraction incomplète : tetes/ n'est pas touché"})
+            sauvegarde = None
+            if os.path.isdir(TETES) and os.listdir(TETES):
+                sauvegarde = os.path.join(SAUVEGARDES, "tetes-" + time.strftime("%Y%m%d-%H%M%S"))
+                shutil.copytree(TETES, sauvegarde)        # copie d'abord...
+            os.makedirs(TETES, exist_ok=True)
+            for f in os.listdir(EN_COURS):                # ...puis remplace fichier par fichier
+                os.replace(os.path.join(EN_COURS, f), os.path.join(TETES, f))
+            nouveaux = set(os.listdir(TETES))
+            gardes = json.load(open(os.path.join(TETES, "liste.json"), encoding="utf-8"))
+            utiles = {"liste.json"} | {t["fichier"] for t in gardes.get("tetes", [])} \
+                | {i["fichier"] for b in gardes.get("boss", []) for i in b.get("images", [])}
+            for f in nouveaux - utiles:                   # anciennes têtes devenues inutiles (elles sont dans la sauvegarde)
+                os.remove(os.path.join(TETES, f))
+            os.rmdir(EN_COURS)
+            return self.repondre_json(200, {"ok": True, "sauvegarde": sauvegarde and os.path.relpath(sauvegarde, RACINE)})
 
         if chemin.startswith("/outils/tetes/"):
             nom = chemin[len("/outils/tetes/"):]
@@ -69,8 +97,9 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             taille = int(self.headers.get("Content-Length", 0))
             if taille > 2_000_000:
                 return self.repondre_json(413, {"erreur": "trop gros"})
-            os.makedirs(TETES, exist_ok=True)
-            with open(os.path.join(TETES, nom), "wb") as f:
+            if not os.path.isdir(EN_COURS):
+                return self.repondre_json(409, {"erreur": "appeler d'abord /outils/tetes/commencer"})
+            with open(os.path.join(EN_COURS, nom), "wb") as f:
                 f.write(self.rfile.read(taille))
             return self.repondre_json(200, {"ok": True, "fichier": nom})
 
