@@ -1802,8 +1802,6 @@ function lancerJeu(nom, tete) {
     }
     ctx.stroke();
 
-    dessinerPistolet(main.x, main.y, d, s);
-
     // Tête : la photo choisie si elle est chargée, sinon un rond
     const photo = imageTete(j.tete);
     let hautTete = teteY - teteR;
@@ -1824,6 +1822,8 @@ function lancerJeu(nom, tete) {
       ctx.fill();
       ctx.stroke();
     }
+    // le pistolet par-dessus la tête (les cheveux longs ne le cachent pas)
+    dessinerPistolet(main.x, main.y, d, s);
 
     // Nom au-dessus (et pour moi, la recharge du pistolet)
     ctx.fillStyle = j.couleur;
