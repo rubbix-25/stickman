@@ -15,7 +15,7 @@
 // ====================================================================
 
 const BOSS_ACTIFS = true;               // false : pas de boss, sauf avec &boss=A, B ou C dans le lien (en local)
-const BOSS_VIES = 3;                   // nombre de tirs pour battre un boss (type C : pour chaque tête)
+const BOSS_VIES = 1;                   // (réglage de test) nombre de tirs pour battre un boss (type C : pour chaque tête)
 const BOSS_PREMIER_S = 10;             // (réglage de test) le premier arrive 10 s après le début
 const BOSS_DELAI_S = 10;               // (réglage de test) puis 10 s après chaque victoire
 const BOSS_ARRIVEE_S = 1.5;            // types A et C : ils glissent depuis la droite
