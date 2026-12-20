@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Aperçu du niveau</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #e6e1d6; margin: 0; color: #1b1b1b; }
+  header { position: sticky; top: 0; z-index: 2; background: #1b1b1b; color: #f4f1ea; padding: 10px 20px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header input, header select { font: inherit; width: 90px; padding: 3px 6px; border-radius: 6px; border: 0; }
+  header button { font: inherit; font-weight: 700; padding: 6px 12px; border-radius: 8px; border: 0; cursor: pointer; background: #f4f1ea; }
+  main { padding: 10px 20px 30px; }
+  p { margin: 4px 0 8px; }
+  #bande { overflow-x: auto; background: #f4f1ea; border-radius: 10px; box-shadow: 0 1px 3px #0002; padding: 8px 0; }
+  canvas { display: block; }
+  #resume { margin-top: 10px; font-size: 15px; }
+  #resume table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+  #resume td, #resume th { border: 1px solid #c9c2b4; padding: 2px 6px; text-align: center; }
+  .r { color: #dc2626; font-weight: 700; } .v { color: #7c3aed; font-weight: 700; }
+  iframe { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Aperçu du niveau</h1>
+  <label>Durée <input id="duree" type="number" min="15" step="15" value="180"> s</label>
+  <label>Zoom <select id="zoom"><option value="0.2">petit</option><option value="0.3" selected>moyen</option><option value="0.45">grand</option></select></label>
+  <label>Tirage <input id="graine" type="number" value="1"></label>
+  <button id="autre">Autre tirage</button>
+  <span id="etat">Chargement du jeu…</span>
+</header>
+<main>
+  <p>Le niveau tel que le jeu le fabrique avec <code>reglages.js</code>, vu d'un bout à l'autre : il
+     défile vers la gauche, donc ce qui est à droite arrive plus tard (temps en bas). Les drones
+     sont dessinés à leur point de départ, avec leur trajet en pâle. <b>Il se met à jour tout seul
+     quand tu enregistres <code>reglages.js</code>.</b> Chaque « tirage » est une partie différente.</p>
+  <div id="bande"><canvas id="toile"></canvas></div>
+  <div id="resume"></div>
+</main>
+<!-- le jeu lui-même, caché : c'est lui qui fabrique les tronçons (mêmes règles qu'en partie) -->
+<iframe id="jeu"></iframe>
+<script>
+  const jeu = document.getElementById("jeu"), toile = document.getElementById("toile"), ctx = toile.getContext("2d");
+  const etat = document.getElementById("etat");
+  let J = null, texteReglages = "";
+
+  function chargerJeu() {
+    J = null; etat.textContent = "Chargement du jeu…";
+    jeu.src = "../index.html?salle=outil-apercu-niveau&t=" + Date.now();
+  }
+  jeu.onload = async () => {
+    const w = jeu.contentWindow;
+    for (let i = 0; i < 100 && typeof w.genererTroncon !== "function"; i++) await new Promise(r => setTimeout(r, 50));
+    J = w; dessiner();
+  };
+
+  // reglages.js modifié ? on recharge le jeu caché (qui relit les réglages)
+  setInterval(async () => {
+    try {
+      const t = await (await fetch("../reglages.js", { cache: "no-store" })).text();
+      if (texteReglages && t !== texteReglages) chargerJeu();
+      texteReglages = t;
+    } catch (e) {}
+  }, 1500);
+
+  function dessiner() {
+    if (!J) return;
+    const ev = (s) => J.eval(s);
+    const TRONCON = ev("TRONCON"), ORIGINE = ev("ORIGINE_TRONCONS"), DEF = ev("DEFILEMENT"), TS = ev("TRONCON_S");
+    const VUE_L = ev("VUE_L"), VUE_H = ev("VUE_H"), SOL = ev("SOL_MARGE");
+    const duree = Math.max(15, +document.getElementById("duree").value || 180);
+    const z = +document.getElementById("zoom").value, H = VUE_H, marge = 34;
+    const xFin = ORIGINE + duree * DEF;
+    toile.width = Math.ceil(xFin * z) + 20; toile.height = Math.ceil(H * z) + marge;
+    const X = (x) => x * z + 10, Y = (y) => (H - SOL - y) * z;   // y du jeu : hauteur au-dessus du sol
+
+    // fabrique les tronçons avec le tirage choisi (sans toucher à une vraie partie)
+    const monde = ev("monde"), avant = { phase: monde.phase, graine: monde.graine };
+    monde.phase = "jeu"; monde.graine = (+document.getElementById("graine").value || 1) * 7919;
+    const premier = ev("numeroTroncon(0)"), dernier = ev(`numeroTroncon(${xFin})`);
+    const troncons = [];
+    try { for (let i = premier; i <= dernier; i++) troncons.push({ i, ...J.genererTroncon(i) }); }
+    finally { Object.assign(monde, avant); }
+
+    ctx.clearRect(0, 0, toile.width, toile.height);
+    // écran de départ
+    ctx.fillStyle = "#e3ddd0"; ctx.fillRect(X(0), 0, VUE_L * z, H * z);
+    ctx.fillStyle = "#8a8172"; ctx.font = "600 13px system-ui"; ctx.fillText("écran de départ", X(10), 16);
+    // tronçons
+    for (const t of troncons) {
+      const x0 = ORIGINE + t.i * TRONCON;
+      if (t.i >= 0) {
+        if (t.i % 2) { ctx.fillStyle = "#00000008"; ctx.fillRect(X(x0), 0, TRONCON * z, H * z); }
+        ctx.strokeStyle = "#b9b1a2"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(x0), 0); ctx.lineTo(X(x0), H * z); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = "#6b6357"; ctx.font = "600 12px system-ui"; ctx.fillText("tronçon " + t.i, X(x0) + 4, 14);
+      }
+    }
+    // boss : arrivée du premier
+    const premierBoss = ev("BOSS_ACTIFS") ? ev("BOSS_PREMIER_S") : null;
+    if (premierBoss !== null) {
+      const xb = ORIGINE + premierBoss * DEF;
+      ctx.fillStyle = "#dc262622"; ctx.fillRect(X(xb), 0, 6, H * z);
+      ctx.fillStyle = "#b91c1c"; ctx.font = "700 13px system-ui"; ctx.fillText("1er boss (" + ev("planBoss(0).type") + ")", X(xb) + 9, 32);
+    }
+    // sol et trous
+    ctx.strokeStyle = "#1b1b1b"; ctx.lineWidth = 3;
+    const trous = troncons.flatMap(t => t.trous).sort((a, b) => a.x - b.x);
+    let x = -50; ctx.beginPath();
+    for (const tr of trous) { ctx.moveTo(X(x), Y(0)); ctx.lineTo(X(tr.x), Y(0)); x = tr.x + tr.w; }
+    ctx.moveTo(X(x), Y(0)); ctx.lineTo(X(xFin), Y(0)); ctx.stroke();
+    // plates-formes
+    ctx.lineWidth = 2.5;
+    for (const t of troncons) for (const p of t.plateformes) { ctx.beginPath(); ctx.moveTo(X(p.x), Y(p.y)); ctx.lineTo(X(p.x + p.w), Y(p.y)); ctx.stroke(); }
+    // cœurs et potions
+    for (const t of troncons) {
+      if (t.coeur) { ctx.fillStyle = "#e11d48"; ctx.font = Math.round(20 * z / 0.3) + "px system-ui"; ctx.fillText("♥", X(t.coeur.x) - 6, Y(t.coeur.y) + 6); }
+      if (t.potion) { ctx.fillStyle = "#2563eb"; ctx.beginPath(); ctx.arc(X(t.potion.x), Y(t.potion.y), 5, 0, 7); ctx.fill(); ctx.fillRect(X(t.potion.x) - 2, Y(t.potion.y) - 10, 4, 6); }
+    }
+    // drones : trajet en pâle, puis le drone
+    for (const t of troncons) for (const d of t.drones) {
+      const c = d.tireur ? "124, 58, 237" : "220, 38, 38";
+      ctx.strokeStyle = `rgba(${c}, 0.25)`; ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (d.type === 1) ctx.ellipse(X(d.x), Y(d.y), d.amp * z, d.amp * 0.8 * z, 0, 0, 7);
+      else if (d.type === 2) { ctx.moveTo(X(d.x), Y(Math.max(70, d.y - d.amp))); ctx.lineTo(X(d.x), Y(d.y + d.amp)); }
+      ctx.stroke();
+      ctx.fillStyle = `rgb(${c})`;
+      ctx.beginPath(); ctx.arc(X(d.x), Y(d.y), 6, 0, 7); ctx.fill();
+      ctx.fillRect(X(d.x) - 10, Y(d.y) - 1.5, 20, 3);
+    }
+    // règle du temps : quand ce point arrive au bord droit de l'écran
+    ctx.fillStyle = "#1b1b1b"; ctx.font = "600 12px system-ui"; ctx.strokeStyle = "#1b1b1b"; ctx.lineWidth = 1;
+    for (let s = 0; s <= duree; s += TS) {
+      const xs = X(ORIGINE + s * DEF);
+      ctx.beginPath(); ctx.moveTo(xs, H * z + 2); ctx.lineTo(xs, H * z + 8); ctx.stroke();
+      ctx.fillText(s + " s", xs + 3, H * z + 22);
+    }
+
+    // résumé
+    const jeuT = troncons.filter(t => t.i >= 0);
+    const n = (f) => jeuT.reduce((s, t) => s + f(t), 0);
+    const R = n(t => t.drones.filter(d => !d.tireur).length), V = n(t => t.drones.filter(d => d.tireur).length);
+    const min = duree / 60;
+    let html = `<b>Sur ${duree} s (${jeuT.length} tronçons de ${TS} s)</b> : <span class="r">${R} drones rouges</span>, <span class="v">${V} violets</span>
+      (≈ ${(R / min).toFixed(0)} rouges et ${(V / min).toFixed(0)} violets par minute) · ${n(t => t.coeur ? 1 : 0)} cœur(s) · ${n(t => t.potion ? 1 : 0)} potion(s) · ${n(t => t.trous.length)} trou(s)`;
+    html += "<table><tr><th>tronçon</th>" + jeuT.map(t => `<th>${t.i}<br><small>${t.i * TS} s</small></th>`).join("") + "</tr>";
+    html += "<tr><td class=r>rouges</td>" + jeuT.map(t => `<td>${t.drones.filter(d => !d.tireur).length || ""}</td>`).join("") + "</tr>";
+    html += "<tr><td class=v>violets</td>" + jeuT.map(t => `<td>${t.drones.filter(d => d.tireur).length || ""}</td>`).join("") + "</tr>";
+    html += "<tr><td>bonus</td>" + jeuT.map(t => `<td>${t.coeur ? "♥" : ""}${t.potion ? "🧪" : ""}</td>`).join("") + "</tr></table>";
+    document.getElementById("resume").innerHTML = html;
+    etat.textContent = "À jour (" + new Date().toLocaleTimeString() + ")";
+  }
+
+  for (const id of ["duree", "zoom", "graine"]) document.getElementById(id).addEventListener("input", dessiner);
+  document.getElementById("autre").onclick = () => { const g = document.getElementById("graine"); g.value = +g.value + 1; dessiner(); };
+  chargerJeu();
+</script>
+</body>
+</html>

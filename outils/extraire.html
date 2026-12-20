@@ -278,7 +278,7 @@ async function lancer(toutRefaire) {
   const photos = await (await demander("photos")).json();     // [{ personne, fichier }]
   await demander("tetes/commencer", { method: "POST" });      // dossier de préparation, à part
 
-  const tetes = [], boss = [];
+  const tetes = [], boss = [], sourcesBoss = {};
   const personnes = [...new Set(photos.map(p => p.personne))];
   for (const personne of personnes) {
     const rp = roles[personne] || {}, code = slug(personne);
@@ -372,7 +372,10 @@ async function lancer(toutRefaire) {
     // "animation" (roles.json) : style d'animation des yeux et de la bouche propre à la personne
     const animation = Number.isInteger(rp.animation) ? rp.animation : undefined;
     if (images.length) boss.push({ images: images.map(({ source, ...i }) => i), roles: r, sons, animation });
+    sourcesBoss[personne] = Object.fromEntries(images.map(i => [i.fichier, i.source]));
   }
+  // (privé, pour l'outil expressions.html : quelle photo a donné quelle tête de boss)
+  await demander("sources", { method: "POST", body: JSON.stringify(sourcesBoss) });
   await demander("tetes/liste.json", { method: "POST", body: JSON.stringify({ tetes, boss }, null, 1) });
   // tout est prêt : le serveur sauvegarde l'ancien dossier tetes/ puis le remplace
   const fin = await (await demander("tetes/terminer", { method: "POST" })).json();

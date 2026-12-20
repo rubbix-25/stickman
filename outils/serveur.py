@@ -7,6 +7,11 @@
 - POST /outils/tetes/liste.json -> enregistre la liste des têtes dans ce dossier à part
 - POST /outils/tetes/terminer   -> copie l'ancien tetes/ dans pictures/sauvegardes/tetes-<date>/,
                                    puis met les nouvelles têtes à sa place
+- POST /outils/sources          -> enregistre pictures/tetes_sources.json (quelle photo a donné
+                                   quelle tête de boss), écrit par l'extraction
+- POST /outils/roles            -> outil expressions.html : enregistre les rôles des photos dans
+                                   pictures/roles.json et les applique à tetes/liste.json
+                                   (sans nouvelle extraction ; les deux fichiers sont sauvegardés avant)
 
 Le dossier tetes/ n'est donc jamais vidé : une extraction interrompue ne change rien,
 et chaque extraction terminée laisse une sauvegarde de la version d'avant.
@@ -26,6 +31,9 @@ PERSONNES = os.path.join(RACINE, "pictures", "people")  # un sous-dossier par pe
 TETES = os.path.join(RACINE, "tetes")
 EN_COURS = os.path.join(RACINE, "pictures", "tetes_en_cours")   # préparation (privé, jamais publié)
 SAUVEGARDES = os.path.join(RACINE, "pictures", "sauvegardes")
+ROLES = os.path.join(RACINE, "pictures", "roles.json")
+SOURCES = os.path.join(RACINE, "pictures", "tetes_sources.json")
+CLES_ROLES = ("yeux", "bouche", "ha", "he", "ho")
 EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".mp3")   # photos, et sons des boss
 NOM_VALIDE = re.compile(r"^[a-z0-9_-]{1,60}\.(webp|mp3)$|^liste\.json$")
 
@@ -94,6 +102,22 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             os.rmdir(EN_COURS)
             return self.repondre_json(200, {"ok": True, "sauvegarde": sauvegarde and os.path.relpath(sauvegarde, RACINE)})
 
+        if chemin == "/outils/sources":
+            donnees = self.lire_json()
+            if not isinstance(donnees, dict):
+                return self.repondre_json(400, {"erreur": "format"})
+            ecrire_json(SOURCES, donnees)
+            return self.repondre_json(200, {"ok": True})
+
+        if chemin == "/outils/roles":
+            donnees = self.lire_json()
+            if not isinstance(donnees, dict):
+                return self.repondre_json(400, {"erreur": "format"})
+            try:
+                return self.repondre_json(200, appliquer_roles(donnees))
+            except Exception as e:  # noqa: BLE001
+                return self.repondre_json(500, {"ok": False, "erreur": str(e)})
+
         if chemin.startswith("/outils/tetes/"):
             nom = chemin[len("/outils/tetes/"):]
             if not NOM_VALIDE.match(nom):
@@ -108,6 +132,65 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             return self.repondre_json(200, {"ok": True, "fichier": nom})
 
         return self.repondre_json(404, {"erreur": "inconnu"})
+
+    def lire_json(self):
+        taille = int(self.headers.get("Content-Length", 0))
+        if taille > 2_000_000:
+            return None
+        try:
+            return json.loads(self.rfile.read(taille).decode("utf-8"))
+        except ValueError:
+            return None
+
+
+def ecrire_json(chemin, donnees, indent=2):
+    tmp = chemin + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(donnees, f, ensure_ascii=False, indent=indent)
+    os.replace(tmp, chemin)
+
+
+def appliquer_roles(choix):
+    """choix = { personne: { "roles": { yeux: [photos], bouche: [...], ha/he/ho: [...] },
+                             "ignorees": [photos] } }"""
+    roles = json.load(open(ROLES, encoding="utf-8")) if os.path.isfile(ROLES) else {}
+    sources = json.load(open(SOURCES, encoding="utf-8")) if os.path.isfile(SOURCES) else {}
+    liste_chemin = os.path.join(TETES, "liste.json")
+    liste = json.load(open(liste_chemin, encoding="utf-8"))
+    date = time.strftime("%Y%m%d-%H%M%S")
+    os.makedirs(SAUVEGARDES, exist_ok=True)
+    if os.path.isfile(ROLES):
+        shutil.copy(ROLES, os.path.join(SAUVEGARDES, f"roles-{date}.json"))
+    shutil.copy(liste_chemin, os.path.join(SAUVEGARDES, f"liste-{date}.json"))
+
+    a_extraire = []
+    for personne, c in choix.items():
+        if not isinstance(c, dict):
+            continue
+        rp = roles.setdefault(personne, {})
+        for k in CLES_ROLES:
+            rp[k] = [f for f in c.get("roles", {}).get(k, []) if isinstance(f, str)]
+        ignorees = {f for f in c.get("ignorees", []) if isinstance(f, str)}
+        reglages = rp.setdefault("reglages", {})
+        for f, r in list(reglages.items()):
+            if r.get("ignorer") and f not in ignorees:      # photo remise en service
+                r.pop("ignorer")
+                if not r:
+                    reglages.pop(f)
+                a_extraire.append(f"{personne}/{f}")
+        for f in ignorees:
+            reglages.setdefault(f, {})["ignorer"] = True
+        # liste.json : on retire les photos écartées et on recalcule les rôles (numéros d'images)
+        src = sources.get(personne, {})
+        for b in liste.get("boss", []):
+            if not b.get("images") or b["images"][0]["fichier"] not in src:
+                continue
+            b["images"] = [i for i in b["images"] if src.get(i["fichier"]) not in ignorees]
+            num = {src.get(i["fichier"]): n for n, i in enumerate(b["images"])}
+            b["roles"] = {k: [num[f] for f in rp[k] if f in num] for k in CLES_ROLES}
+    ecrire_json(ROLES, roles)
+    ecrire_json(liste_chemin, liste, indent=1)
+    return {"ok": True, "aExtraire": a_extraire}
 
 
 if __name__ == "__main__":

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Photos des boss : rôle de chaque photo</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #e6e1d6; margin: 0; color: #1b1b1b; }
+  header { position: sticky; top: 0; z-index: 2; background: #1b1b1b; color: #f4f1ea; padding: 10px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; }
+  header button { font: inherit; font-weight: 700; padding: 8px 16px; border-radius: 8px; border: 0; cursor: pointer; background: #f4f1ea; color: #1b1b1b; }
+  header button:disabled { opacity: 0.4; cursor: default; }
+  #etat { font-size: 14px; }
+  #etat a { color: #fde68a; }
+  main { padding: 10px 20px 40px; }
+  .legende { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 4px; font-size: 14px; }
+  h2 { margin: 22px 0 4px; font-size: 20px; display: flex; gap: 12px; align-items: baseline; }
+  h2 small { font-weight: 400; font-size: 13px; opacity: 0.75; }
+  .alerte { color: #b91c1c; }
+  .photos { display: flex; flex-wrap: wrap; gap: 10px; }
+  .carte { width: 150px; background: #f4f1ea; border-radius: 10px; padding: 6px; box-shadow: 0 1px 3px #0002; border: 3px solid transparent; }
+  .carte .img { width: 138px; height: 138px; display: flex; align-items: center; justify-content: center; background: #fff; border-radius: 6px; overflow: hidden; }
+  .carte img { max-width: 100%; max-height: 100%; }
+  .carte.pasUtilisee img { opacity: 0.25; filter: grayscale(1); }
+  .carte .nom { font-size: 11px; opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 3px 0; }
+  .roles { display: flex; flex-wrap: wrap; gap: 3px; }
+  .roles button { font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid #bbb; background: #fff; cursor: pointer; }
+  .roles button[aria-pressed="true"] { color: #fff; border-color: transparent; }
+  .modifie { outline: 2px dashed #2563eb; outline-offset: 2px; }
+  .puce { display: inline-block; padding: 2px 8px; border-radius: 6px; color: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Photos des boss</h1>
+  <button id="enregistrer" disabled>Enregistrer</button>
+  <span id="etat">Chargement…</span>
+</header>
+<main>
+  <p>Pour chaque photo, choisis ce qu'elle fait quand la personne est un boss (une photo peut
+     avoir plusieurs rôles, par exemple laser et rire). Une photo sans rôle est une
+     <b>Expression</b> : elle sert entre les attaques ; <b>Laser yeux</b> / <b>Laser bouche</b> : la photo
+     montrée pendant l'attaque du boss A (et le tir des autres boss) ; <b>HA / HE / HO</b> : les rires
+     (le texte qui s'affiche). <b>Pas utilisée</b> : la photo est écartée.</p>
+  <p>« Enregistrer » met à jour <code>pictures/roles.json</code> et les têtes du jeu tout de suite,
+     sans extraction (les deux fichiers sont sauvegardés avant dans <code>pictures/sauvegardes/</code>).
+     Recharger le jeu (Ctrl+F5) pour voir. En ligne : il faudra remettre les têtes en ligne.</p>
+  <div class="legende" id="legende"></div>
+  <div id="personnes"></div>
+</main>
+<script>
+  const ROLES = [
+    { cle: "", nom: "Expression", couleur: "#6b7280" },
+    { cle: "yeux", nom: "Laser yeux", couleur: "#dc2626" },
+    { cle: "bouche", nom: "Laser bouche", couleur: "#ea580c" },
+    { cle: "ha", nom: "HA", couleur: "#ca8a04" },
+    { cle: "he", nom: "HE", couleur: "#16a34a" },
+    { cle: "ho", nom: "HO", couleur: "#2563eb" },
+    { cle: "ignorer", nom: "Pas utilisée", couleur: "#1b1b1b" },
+  ];
+  const etat = document.getElementById("etat"), bouton = document.getElementById("enregistrer");
+  for (const r of ROLES) { const s = document.createElement("span"); s.className = "puce"; s.style.background = r.couleur; s.textContent = r.nom; document.getElementById("legende").appendChild(s); }
+
+  let roles = {}, choix = {}, depart = "";   // choix[personne][photo] = liste des rôles ([] : expression)
+  const json = (u) => fetch(u, { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null);
+
+  async function charger() {
+    const [photos, r, sources, liste] = await Promise.all([json("photos"), json("../pictures/roles.json"), json("../pictures/tetes_sources.json"), json("../tetes/liste.json")]);
+    if (!photos) { etat.textContent = "Ce outil marche seulement avec le serveur local (outils/serveur.py)."; return; }
+    roles = r || {};
+    const versions = new Map((liste ? liste.boss : []).flatMap(b => b.images).map(i => [i.fichier, i.v]));
+    // photo source -> tête découpée (pour l'afficher telle qu'en jeu)
+    const decoupe = {};
+    for (const [p, m] of Object.entries(sources || {})) for (const [webp, src] of Object.entries(m)) (decoupe[p] ||= {})[src] = webp;
+    const zone = document.getElementById("personnes"); zone.textContent = "";
+    const parPersonne = {};
+    for (const ph of photos) {
+      if (/\.mp3$/i.test(ph.fichier) || /^player[._]/i.test(ph.fichier)) continue;
+      (parPersonne[ph.personne] ||= []).push(ph.fichier);
+    }
+    for (const [personne, fichiers] of Object.entries(parPersonne)) {
+      const rp = roles[personne] || {}, c = choix[personne] = {};
+      for (const f of fichiers) {
+        c[f] = ((rp.reglages || {})[f] || {}).ignorer ? ["ignorer"] : ROLES.filter(x => x.cle && x.cle !== "ignorer" && (rp[x.cle] || []).includes(f)).map(x => x.cle);
+      }
+      const h = document.createElement("h2"); const resume = document.createElement("small");
+      h.append(personne, resume); zone.appendChild(h);
+      const grille = document.createElement("div"); grille.className = "photos"; zone.appendChild(grille);
+      const majResume = () => {
+        const n = (k) => Object.values(c).filter(v => k ? v.includes(k) : !v.length).length;
+        const lasers = n("yeux") + n("bouche"), rires = n("ha") + n("he") + n("ho");
+        const avecRire = Object.values(c).filter(v => v.some(k => ["ha", "he", "ho"].includes(k))).length;
+        const avecLaser = Object.values(c).filter(v => v.some(k => ["yeux", "bouche"].includes(k))).length;
+        resume.innerHTML = `${n("")} expression(s) · ${avecLaser} laser(s) · ${avecRire} rire(s)` + (n("ignorer") ? ` · ${n("ignorer")} écartée(s)` : "")
+          + (!lasers ? ' · <span class="alerte">aucune photo de laser : n\'importe laquelle servira</span>' : "")
+          + (!rires ? ' · <span class="alerte">aucune photo de rire : n\'importe laquelle servira</span>' : "");
+      };
+      majResume();
+      for (const f of fichiers) {
+        const carte = document.createElement("div"); carte.className = "carte";
+        const cadre = document.createElement("div"); cadre.className = "img";
+        const img = document.createElement("img"); img.loading = "lazy"; img.alt = "";
+        const webp = (decoupe[personne] || {})[f];
+        img.src = webp ? "../tetes/" + webp + "?v=" + (versions.get(webp) || "") : "../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(f);
+        cadre.appendChild(img);
+        const nom = document.createElement("div"); nom.className = "nom"; nom.textContent = f; nom.title = f;
+        const boutons = document.createElement("div"); boutons.className = "roles";
+        const peindre = () => {
+          const r = ROLES.find(x => x.cle === (c[f][0] || ""));
+          carte.style.borderColor = r.couleur;
+          carte.classList.toggle("pasUtilisee", c[f].includes("ignorer"));
+          for (const b of boutons.children) {
+            const actif = b.dataset.cle ? c[f].includes(b.dataset.cle) : !c[f].length;
+            b.setAttribute("aria-pressed", String(actif)); b.style.background = actif ? ROLES.find(x => x.cle === b.dataset.cle).couleur : "";
+          }
+        };
+        for (const r of ROLES) {
+          const b = document.createElement("button"); b.type = "button"; b.textContent = r.nom; b.dataset.cle = r.cle;
+          // Expression et Pas utilisée : seuls ; les autres rôles se cochent / décochent et se cumulent
+          b.onclick = () => {
+            if (!r.cle || r.cle === "ignorer") c[f] = r.cle ? ["ignorer"] : [];
+            else c[f] = c[f].includes(r.cle) ? c[f].filter(k => k !== r.cle) : [...c[f].filter(k => k !== "ignorer"), r.cle];
+            peindre(); majResume(); carte.classList.toggle("modifie", true); changement(); };
+          boutons.appendChild(b);
+        }
+        peindre();
+        carte.append(cadre, nom, boutons); grille.appendChild(carte);
+      }
+    }
+    depart = JSON.stringify(choix);
+    etat.textContent = sources ? "Prêt." : "Astuce : lance une fois l'extraction pour voir les têtes découpées (sinon, les photos d'origine).";
+  }
+  function changement() {
+    const modifie = JSON.stringify(choix) !== depart;
+    bouton.disabled = !modifie;
+    etat.textContent = modifie ? "Modifications pas encore enregistrées." : "Rien à enregistrer.";
+  }
+  bouton.onclick = async () => {
+    const envoi = {};
+    for (const [p, c] of Object.entries(choix)) {
+      const r = { yeux: [], bouche: [], ha: [], he: [], ho: [] }, ignorees = [];
+      for (const [f, ks] of Object.entries(c)) { if (ks.includes("ignorer")) ignorees.push(f); else for (const k of ks) r[k].push(f); }
+      envoi[p] = { roles: r, ignorees };
+    }
+    bouton.disabled = true; etat.textContent = "Enregistrement…";
+    try {
+      const rep = await (await fetch("roles", { method: "POST", body: JSON.stringify(envoi) })).json();
+      if (!rep.ok) throw new Error(rep.erreur || "refusé");
+      document.querySelectorAll(".modifie").forEach(e => e.classList.remove("modifie"));
+      depart = JSON.stringify(choix);
+      etat.innerHTML = "Enregistré ✓ — recharge le jeu (Ctrl+F5) pour voir." + (rep.aExtraire.length
+        ? ` Photo(s) remise(s) en service : lance <a href="extraire.html" target="_blank">l'extraction</a> pour les découper.` : "");
+    } catch (e) { etat.textContent = "Erreur : " + e.message; bouton.disabled = false; }
+  };
+  window.addEventListener("beforeunload", (e) => { if (!bouton.disabled) e.preventDefault(); });
+  charger();
+</script>
+</body>
+</html>
