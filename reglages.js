@@ -9,12 +9,12 @@
 // Repère : le monde est fait de « tronçons ». L'écran de départ est vide (seulement des
 // plates-formes) ; le tronçon 0 commence à son bord droit et entre à l'écran dès le début,
 // puis un nouveau tronçon arrive toutes les tronconS secondes (voir juste en dessous).
-// Les « apresS » se comptent depuis le début de la partie : avec des tronçons de 12 s,
-// apresS: 0 → dès le tronçon 0, apresS: 12 → à partir du tronçon 1, apresS: 36 → du tronçon 3...
+// Les « apresS » se comptent depuis le début de la partie : avec des tronçons de 15 s,
+// apresS: 0 → dès le tronçon 0, apresS: 15 → à partir du tronçon 1, apresS: 45 → du tronçon 3...
 // ====================================================================
 
 window.REGLAGES = {
-  tronconS: 12,          // durée d'un tronçon (s) : drones, cœurs, potions et trous sont tirés
+  tronconS: 15,          // durée d'un tronçon (s) : drones, cœurs, potions et trous sont tirés
                          // au sort pour chaque tronçon (plus court = plus souvent)
 
   boss: {
@@ -41,13 +41,13 @@ window.REGLAGES = {
     // min et max, à partir de apresS secondes de jeu (0 : dès le tronçon 0)
     rouges: {
       actifs: true,      // false : aucun drone rouge
-      apresS: 12,
+      apresS: 0,
       min: 1,
       max: 4,
     },
     violets: {           // ceux qui tirent
       actifs: true,      // false : aucun drone violet
-      apresS: 36,
+      apresS: 24,
       min: 1,
       max: 2,
     },
