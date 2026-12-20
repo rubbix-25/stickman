@@ -9,7 +9,7 @@
   <title>La foi des Salinois</title>
   <!-- ?v=... : numéro de version, augmenté à chaque mise en ligne pour que les
        navigateurs rechargent les fichiers au lieu d'utiliser une ancienne copie -->
-  <link rel="stylesheet" href="style.css?v=2026122014">
+  <link rel="stylesheet" href="style.css?v=2026122018">
 </head>
 <body>
   <!-- Lobby -->
@@ -19,7 +19,6 @@
       <label for="nom">Ton nom</label>
       <input id="nom" maxlength="16" placeholder="ex. Bob" required>
       <div id="choix-tete" hidden>
-        <span class="label">Ta tête</span>
         <div id="grille-tetes" role="radiogroup" aria-label="Choix de la tête"></div>
       </div>
       <button type="submit">Rejoindre la partie</button>
@@ -32,6 +31,7 @@
     <canvas id="canvas"></canvas>
     <div id="hud">
       <div id="hud-ligne">
+        <button type="button" id="bouton-retour" tabindex="-1" hidden>← Retour</button>
         <span id="hud-titre"></span>
         <span id="hud-joueurs"></span>
         <span class="petit aide-clavier">← → bouger · ↑ sauter · ↓ s'accroupir · Espace tirer</span>
@@ -64,10 +64,10 @@
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.min.js"></script>
-  <script src="config.js?v=2026122014"></script>
-  <script src="reglages.js?v=2026122014"></script>
-  <script src="net.js?v=2026122014"></script>
-  <script src="boss.js?v=2026122014"></script>
-  <script src="game.js?v=2026122014"></script>
+  <script src="config.js?v=2026122018"></script>
+  <script src="reglages.js?v=2026122018"></script>
+  <script src="net.js?v=2026122018"></script>
+  <script src="boss.js?v=2026122018"></script>
+  <script src="game.js?v=2026122018"></script>
 </body>
 </html>

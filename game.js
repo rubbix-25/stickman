@@ -99,9 +99,10 @@ const monId = (crypto.randomUUID && crypto.randomUUID()) ||
 document.title = TITRE;
 document.getElementById("titre").textContent = TITRE;
 document.getElementById("hud-titre").textContent = TITRE;
-document.getElementById("mode").textContent = modeReseau() === "supabase"
-  ? "Salle « " + SALLE + " »"
-  : "Mode local : ouvre plusieurs onglets pour tester";
+// (en ligne : rien sous le formulaire ; sans Supabase, on rappelle le mode local)
+const texteMode = document.getElementById("mode");
+if (modeReseau() === "supabase") texteMode.hidden = true;
+else texteMode.textContent = "Mode local : ouvre plusieurs onglets pour tester";
 
 // ---------- Écran tactile (téléphone, tablette) ----------
 // On ne cherche pas "PC ou téléphone" mais "piloté au doigt ou à la souris" :
@@ -271,13 +272,14 @@ function afficherChoixTetes() {
     const img = document.createElement("img");
     img.alt = "";
     img.src = BASE_TETES + encodeURIComponent(fichier) + "?v=" + encodeURIComponent(infos.v);
-    // Même échelle de visage pour toutes les vignettes (comme en jeu), visage centré
+    // Même échelle de visage pour toutes les vignettes (comme en jeu). Le visage est un peu
+    // sous le milieu : les cheveux (au-dessus) prennent plus de place que le menton.
     const v = infos.visage;
     if (v) {
       const cx = (v.gauche + v.droite) / 2, cy = (v.haut + v.bas) / 2;
-      const k = 0.5 / Math.max(0.2, v.droite - v.gauche);
+      const k = 0.42 / Math.max(0.2, v.droite - v.gauche);
       img.style.transformOrigin = (cx * 100).toFixed(1) + "% " + (cy * 100).toFixed(1) + "%";
-      img.style.transform = "translate(" + ((0.5 - cx) * 100).toFixed(1) + "%, " + ((0.5 - cy) * 100).toFixed(1) + "%) scale(" + k.toFixed(3) + ")";
+      img.style.transform = "translate(" + ((0.5 - cx) * 100).toFixed(1) + "%, " + ((0.62 - cy) * 100).toFixed(1) + "%) scale(" + k.toFixed(3) + ")";
     }
     ajouter(fichier, infos.nom, img);
   }
@@ -673,9 +675,8 @@ function lancerJeu(nom, tete) {
     prochainSort: 0, inverseJusqua: 0,
     potions: 0,           // potions bues dans cette partie (0 à POTIONS_MAX)
     pret: false,          // salle d'attente : prêt à lancer la partie
-    spectateur: false,    // arrivé pendant une partie : on regarde, puis on entre à la mort du prochain boss
+    spectateur: false,    // (plus utilisé : un joueur arrivé pendant une partie la rejoint en fantôme)
     stats: null,          // pour le récap de fin : drones abattus, tirs sur les boss, quand je suis tombé
-    entreA: -1e9,         // quand je suis entré en cours de partie (pour le message « À toi de jouer »)
   };
   // Couleurs bien distinctes entre joueurs (teintes de 30 à 330 : jamais de rouge)
   const ECART_COULEURS = 28;
@@ -704,18 +705,20 @@ function lancerJeu(nom, tete) {
   let violettes = [];                // ondes violettes récentes (plateformes effacées)
   prechargerBoss();
 
-  function reinitialiserMoi(spectateur) {
+  // enCours : arrivé pendant une partie -> on la rejoint directement en fantôme
+  function reinitialiserMoi(enCours) {
     const cam = cameraA(tMonde());
     moi.x = monde.phase === "attente" ? 100 + Math.random() * 800 : cam + 100 + Math.random() * 200;
     moi.y = 0; moi.vy = 0; moi.vx = 0; moi.sol = true; moi.baisse = false;
     moi.vies = VIES_MAX; moi.score = 0;
-    moi.spectateur = spectateur;
-    moi.elimine = spectateur;   // un spectateur regarde, comme un joueur éliminé
+    moi.spectateur = false;
+    moi.elimine = enCours;
+    if (enCours) moi.vies = 0;
     moi.pret = false;
     accroupiVerrouille = false;
     moi.invincibleJusqua = monde.phase === "jeu" ? performance.now() + INVINCIBLE_MS : 0;
     moi.prochainTir = 0; moi.potions = 0;
-    moi.stats = { rouges: 0, violets: 0, boss: 0, tombeA: null };   // tombeA : temps de jeu
+    moi.stats = { rouges: 0, violets: 0, boss: 0, tombeA: null, tard: enCours };   // tombeA : temps de jeu ; tard : arrivé en fantôme
     moi.fan = null; moi.prochainSort = 0; moi.inverseJusqua = 0;
   }
   reinitialiserMoi(false);
@@ -773,7 +776,7 @@ function lancerJeu(nom, tete) {
       vies: moi.vies, score: moi.score, elim: moi.elimine,
       inv: maintenant < moi.invincibleJusqua, pot: moi.potions,
       pret: moi.pret, spect: moi.spectateur,
-      st: [moi.stats.rouges, moi.stats.violets, moi.stats.boss, moi.stats.tombeA === null ? -1 : Math.round(moi.stats.tombeA)],
+      st: [moi.stats.rouges, moi.stats.violets, moi.stats.boss, moi.stats.tombeA === null ? -1 : Math.round(moi.stats.tombeA), moi.stats.tard ? 1 : 0],
       s: monde.graine, n: monde.partie, T: Math.round(h + monde.decalage),
       ph: monde.phase, o: monde.origine,
     };
@@ -917,7 +920,7 @@ function lancerJeu(nom, tete) {
     j.spectateur = !!m.spect;
     const st = Array.isArray(m.st) ? m.st.map(Number) : [];
     j.stats = { rouges: Math.max(0, st[0] | 0), violets: Math.max(0, st[1] | 0), boss: Math.max(0, st[2] | 0),
-                tombeA: Number.isFinite(st[3]) && st[3] >= 0 ? st[3] : null };
+                tombeA: Number.isFinite(st[3]) && st[3] >= 0 ? st[3] : null, tard: st[4] === 1 };
     j.vu = recu;
 
     // Écart d'horloge (on garde le plus petit vu) et irrégularité du réseau
@@ -1020,6 +1023,15 @@ function lancerJeu(nom, tete) {
     e.preventDefault();
     if (monde.phase === "attente" && !moi.spectateur) moi.pret = !moi.pret;
   });
+  // Bouton « Retour » (salle d'attente seulement) : on quitte la salle et on revient au
+  // lobby. On recharge la page : le nom et la tête sont gardés, et les autres reçoivent
+  // notre « bye » (pagehide). (pointerdown + preventDefault : le bouton ne garde pas le
+  // focus, sinon Entrée « Je suis prêt » le déclencherait)
+  const boutonRetour = document.getElementById("bouton-retour");
+  boutonRetour.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (monde.phase === "attente") location.reload();
+  });
   // Bouton ⛶ : seulement si le téléphone permet le plein écran et qu'on n'y est pas déjà
   const boutonPleinEcran = document.getElementById("bouton-plein-ecran");
   boutonPleinEcran.addEventListener("click", (e) => { e.preventDefault(); pleinEcran(); });
@@ -1030,6 +1042,7 @@ function lancerJeu(nom, tete) {
     boutonPleinEcran.hidden = !PLEIN_ECRAN_POSSIBLE || estEnPleinEcran();
     const enSalle = monde.phase === "attente" && !moi.spectateur;
     boutonPret.hidden = !enSalle;
+    boutonRetour.hidden = monde.phase !== "attente";
     if (enSalle) {
       boutonPret.textContent = moi.pret ? "Prêt ✓ (toucher pour annuler)" : "Je suis prêt";
       boutonPret.classList.toggle("pret", moi.pret);
@@ -1094,12 +1107,6 @@ function lancerJeu(nom, tete) {
     if (b && b.k === k) [...b.tetes, ...(b.corps ? [b.corps] : [])].forEach(exploserTete);
     sonExplosion(2.2, 1.4); arpege([392, 523, 659, 784, 1047], 0.11, "square", 0.05);
     if (parMoi) net.send({ t: "bossMort", id: moi.id, s: monde.graine, k, quand: Math.round(quand) });
-    // arrivé pendant la partie : on entre maintenant, avec toutes ses vies
-    if (moi.spectateur && monde.phase === "jeu") {
-      reinitialiserMoi(false);
-      moi.entreA = performance.now();
-      envoyer();
-    }
   }
 
   // --- Taille du canvas (net sur les écrans haute densité) ---
@@ -1355,7 +1362,7 @@ function lancerJeu(nom, tete) {
       }
     }
     if (moi.elimine && !moi.spectateur && monde.phase === "jeu") {
-      if (moi.stats.tombeA === null) moi.stats.tombeA = T;   // pour le récap de fin
+      if (moi.stats.tombeA === null && !moi.stats.tard) moi.stats.tombeA = T;   // pour le récap de fin
       bougerFantome(dt, cam, T, maintenant);
     }
     sorts = sorts.filter(o => maintenant - o.recu < 1000);
@@ -1647,14 +1654,9 @@ function lancerJeu(nom, tete) {
       }
     } else if (classement) {
       dessinerClassement(maintenant, e, ox, oy);
-    } else if (moi.spectateur) {
-      texte(BOSS_ACTIFS || bossForce() ? "Partie en cours : tu regardes. Tu entres en jeu dès que le prochain boss est battu !"
-                                       : "Partie en cours : tu regardes. Tu joueras à la prochaine !", 150, 22);
-    } else if (maintenant - moi.entreA < 3000) {
-      texte("À toi de jouer ! Bienvenue dans la partie", 120, 26, 800, "#16a34a");
     } else if (moi.elimine) {
       const attente = Math.ceil((moi.prochainSort - maintenant) / 1000), bouton = enModeTactile() ? "Touche ✹" : "Espace";
-      texte("Tu es un fantôme ! Vole avec les flèches", 120, 20);
+      texte(moi.stats.tard ? "Partie en cours : tu arrives en fantôme ! Vole avec les flèches" : "Tu es un fantôme ! Vole avec les flèches", 120, 20);
       texte(moi.fan && moi.fan.charge ? "Le sort se prépare…" : attente > 0 ? "Prochain sort dans " + attente + " s" : bouton + " : lancer un sort", 148, 18, 600, "#2563eb");
     } else if (maintenant < moi.inverseJusqua) {
       texte("Flèches inversées ! " + Math.ceil((moi.inverseJusqua - maintenant) / 1000) + " s", 120, 24, 800, "#2563eb");
@@ -1664,20 +1666,22 @@ function lancerJeu(nom, tete) {
   // Titres du récap de fin (un par joueur au plus, seulement s'il a fait quelque chose)
   function titresRecap() {
     const l = classement, titres = [], pris = new Set();
-    const meilleur = (valeur, min = 1) => {
+    const meilleur = (valeur, min = 1, liste = l) => {
       let m = null;
-      for (const c of l) if (valeur(c) >= min && (!m || valeur(c) > valeur(m))) m = c;
-      return m && l.filter(c => valeur(c) === valeur(m)).length === 1 ? m : null;   // pas d'égalité
+      for (const c of liste) if (valeur(c) >= min && (!m || valeur(c) > valeur(m))) m = c;
+      return m && liste.filter(c => valeur(c) === valeur(m)).length === 1 ? m : null;   // pas d'égalité
     };
     const ajouter = (c, icone, titre, detail) => { if (c && !pris.has(c)) { pris.add(c); titres.push({ c, icone, titre, detail }); } };
     const drones = c => c.stats.rouges + c.stats.violets, boss = c => c.stats.boss;
     const fin = Math.max(...l.map(c => c.stats.tombeA ?? 0));
-    let d = meilleur(drones); ajouter(d, "🎯", "Chasseur de drones", d && drones(d) + " drone" + (drones(d) > 1 ? "s" : "") + " abattu" + (drones(d) > 1 ? "s" : ""));
-    d = meilleur(boss); ajouter(d, "👊", "Cauchemar des boss", d && boss(d) + " tir" + (boss(d) > 1 ? "s" : "") + " sur les boss");
-    if (l.length > 1) {
+    let d = meilleur(drones); ajouter(d, "🎯", "Chasseur de drones", d && drones(d) + " drone" + (drones(d) > 1 ? "s" : "") + " tué" + (drones(d) > 1 ? "s" : ""));
+    d = meilleur(boss); ajouter(d, "👊", "Cauchemar des boss", d && boss(d) + " dégât" + (boss(d) > 1 ? "s" : "") + " aux boss");
+    // (dernier debout / premier à tomber : seulement ceux qui ont commencé la partie)
+    const l0 = l.filter(c => !c.stats.tard);
+    if (l0.length > 1) {
       const tombe = c => c.stats.tombeA ?? fin;
-      d = meilleur(tombe, 0); ajouter(d, "🛡️", "Dernier debout", d && "tenu " + duree(tombe(d)));
-      d = meilleur(c => -tombe(c), -Infinity); ajouter(d, "💀", "Premier à tomber", d && "après " + duree(tombe(d)));
+      d = meilleur(tombe, 0, l0); ajouter(d, "🛡️", "Dernier debout", d && "tenu " + duree(tombe(d)));
+      d = meilleur(c => -tombe(c), -Infinity, l0); ajouter(d, "💀", "Premier à tomber", d && "après " + duree(tombe(d)));
     }
     return titres;
   }
@@ -1722,7 +1726,8 @@ function lancerJeu(nom, tete) {
       ctx.fillText(c.score + " pt" + (c.score > 1 ? "s" : ""), x + l - 28 * e, ly);
       // détail : drones (rouges + violets) et tirs sur les boss
       ctx.font = petit; ctx.fillStyle = "#666";
-      ctx.fillText("🛸 " + (c.stats.rouges + c.stats.violets) + "   👊 " + c.stats.boss, x + l - 120 * e, ly);
+      const nd = c.stats.rouges + c.stats.violets, nb = c.stats.boss;
+      ctx.fillText(nd + " drone" + (nd > 1 ? "s" : "") + " tué" + (nd > 1 ? "s" : "") + " · " + nb + " dégât" + (nb > 1 ? "s" : "") + " aux boss", x + l - 120 * e, ly);
     });
 
     if (titres.length) {
