@@ -122,7 +122,7 @@ def main():
         with open(os.path.join(TETES, "liste.json"), encoding="utf-8") as f:
             liste = json.load(f)
     except FileNotFoundError:
-        sys.exit("Pas de tetes/liste.json : lance d'abord l'extraction (outils/extraire.html).")
+        sys.exit("Pas de tetes/liste.json : il faut d'abord découper les têtes.")
     # têtes des joueurs + expressions des boss + leurs voix
     images = [t["fichier"] for t in liste["tetes"]] + [i["fichier"] for p in liste.get("boss", []) for i in p["images"]]
     images += [s["fichier"] for p in liste.get("boss", []) for s in p.get("sons", [])]   # voix des boss (mp3)

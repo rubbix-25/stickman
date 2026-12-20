@@ -21,7 +21,11 @@
   .carte .img { width: 138px; height: 138px; display: flex; align-items: center; justify-content: center; background: #fff; border-radius: 6px; overflow: hidden; }
   .carte img { max-width: 100%; max-height: 100%; }
   .carte.pasUtilisee img { opacity: 0.25; filter: grayscale(1); }
-  .carte .nom { font-size: 11px; opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 3px 0; }
+  /* nom complet de la photo (sélectionnable), avec un bouton pour le copier */
+  .carte .nom { display: flex; align-items: flex-start; gap: 4px; margin: 3px 0; }
+  .carte .nom span { flex: 1; font-size: 11px; opacity: 0.7; word-break: break-all; user-select: all; }
+  .carte .nom button { flex: none; font: inherit; font-size: 11px; padding: 0 5px; border: 1px solid #bbb; border-radius: 5px; background: #fff; cursor: pointer; }
+  .carte .nom button:hover { border-color: #555; }
   .roles { display: flex; flex-wrap: wrap; gap: 3px; }
   .roles button { font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid #bbb; background: #fff; cursor: pointer; }
   .roles button[aria-pressed="true"] { color: #fff; border-color: transparent; }
@@ -102,7 +106,15 @@
         const webp = (decoupe[personne] || {})[f];
         img.src = webp ? "../tetes/" + webp + "?v=" + (versions.get(webp) || "") : "../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(f);
         cadre.appendChild(img);
-        const nom = document.createElement("div"); nom.className = "nom"; nom.textContent = f; nom.title = f;
+        const nom = document.createElement("div"); nom.className = "nom";
+        const texteNom = document.createElement("span"); texteNom.textContent = f; texteNom.title = f;
+        const copier = document.createElement("button"); copier.type = "button"; copier.textContent = "Copier"; copier.title = "Copier le nom de la photo";
+        copier.onclick = async () => {
+          try { await navigator.clipboard.writeText(f); }
+          catch (e) { const r = document.createRange(); r.selectNodeContents(texteNom); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand("copy"); }
+          copier.textContent = "Copié ✓"; setTimeout(() => { copier.textContent = "Copier"; }, 1200);
+        };
+        nom.append(texteNom, copier);
         const boutons = document.createElement("div"); boutons.className = "roles";
         const peindre = () => {
           const r = ROLES.find(x => x.cle === (c[f][0] || ""));
@@ -148,7 +160,7 @@
       document.querySelectorAll(".modifie").forEach(e => e.classList.remove("modifie"));
       depart = JSON.stringify(choix);
       etat.innerHTML = "Enregistré ✓ — recharge le jeu (Ctrl+F5) pour voir." + (rep.aExtraire.length
-        ? ` Photo(s) remise(s) en service : lance <a href="extraire.html" target="_blank">l'extraction</a> pour les découper.` : "");
+        ? ` Photo(s) remise(s) en service : elles n'ont pas encore de tête découpée (demande à Claude de les découper).` : "");
     } catch (e) { etat.textContent = "Erreur : " + e.message; bouton.disabled = false; }
   };
   window.addEventListener("beforeunload", (e) => { if (!bouton.disabled) e.preventDefault(); });
