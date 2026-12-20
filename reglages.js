@@ -9,12 +9,12 @@
 // Repère : le monde est fait de « tronçons ». L'écran de départ est vide (seulement des
 // plates-formes) ; le tronçon 0 commence à son bord droit et entre à l'écran dès le début,
 // puis un nouveau tronçon arrive toutes les tronconS secondes (voir juste en dessous).
-// Les « apresS » se comptent depuis le début de la partie : avec des tronçons de 20 s,
-// apresS: 0 → dès le tronçon 0, apresS: 20 → à partir du tronçon 1, apresS: 60 → du tronçon 3...
+// Les « apresS » se comptent depuis le début de la partie : avec des tronçons de 15 s,
+// apresS: 0 → dès le tronçon 0, apresS: 15 → à partir du tronçon 1, apresS: 45 → du tronçon 3...
 // ====================================================================
 
 window.REGLAGES = {
-  tronconS: 20,          // durée d'un tronçon (s) : drones, cœurs, potions et trous sont tirés
+  tronconS: 15,          // durée d'un tronçon (s) : drones, cœurs, potions et trous sont tirés
                          // au sort pour chaque tronçon (plus court = plus souvent)
 
   boss: {
@@ -38,12 +38,13 @@ window.REGLAGES = {
     tirS: 1.5,           // un tir de drone violet toutes les X secondes
 
     // Les premiers tronçons, réglés à la main : nombre exact de drones dans chacun
-    // (tronçon 0, puis 1, puis 2 ; on peut en ajouter ou en enlever). Ils passent avant
+    // (tronçon 0, puis 1, 2, 3 ; on peut en ajouter ou en enlever). Ils passent avant
     // les réglages rouges / violets ci-dessous, qui servent pour tous les tronçons suivants.
     premiersTroncons: [
-      { rouges: 1, violets: 0 },   // tronçon 0 (de 0 à 20 s)
-      { rouges: 2, violets: 0 },   // tronçon 1 (de 20 à 40 s)
-      { rouges: 2, violets: 1 },   // tronçon 2 (de 40 à 60 s)
+      { rouges: 2, violets: 0 },   // tronçon 0 (de 0 à 15 s)
+      { rouges: 2, violets: 1 },   // tronçon 1 (de 15 à 30 s)
+      { rouges: 2, violets: 1 },   // tronçon 2 (de 30 à 45 s)
+      { rouges: 2, violets: 1 },   // tronçon 3 (de 45 à 60 s)
     ],
 
     // Pour les tronçons suivants, pour chaque type : nombre de drones par tronçon, tiré au
