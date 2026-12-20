@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Extraction des têtes</title>
+  <style>
+    body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #f4f1ea; color: #1b1b1b; }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    h2 { margin: 18px 0 8px; font-size: 18px; }
+    .resultats { display: flex; flex-wrap: wrap; gap: 12px; }
+    figure { margin: 0; text-align: center; font-size: 12px; width: 180px; }
+    .cadre { position: relative; width: 180px; height: 180px; border-radius: 10px; overflow: hidden;
+      background: repeating-conic-gradient(#9fd3a8 0 25%, #c9ecce 0 50%) 0 0 / 20px 20px; }
+    .cadre img, .cadre canvas { position: absolute; inset: 0; width: 180px; height: 180px; }
+    .erreur { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <h1>Extraction des têtes</h1>
+  <p>Les nouvelles têtes sont préparées à part. Le dossier <code>tetes/</code> n'est remplacé qu'à la toute fin,
+     et l'ancien est d'abord copié dans <code>pictures/sauvegardes/</code>. Si on ferme la page avant, rien ne change.</p>
+  <p>Seules les photos nouvelles ou modifiées (fichier ou réglage dans roles.json) sont redécoupées ;
+     les autres têtes sont reprises telles quelles.</p>
+  <p><button id="lancer">Lancer l'extraction</button>
+     <label><input type="checkbox" id="tout"> tout redécouper (après un changement de la méthode de découpe)</label></p>
+  <p id="etat">En attente : rien ne se passe tant qu'on n'a pas cliqué.</p>
+  <div id="sortie"></div>
+
+<script type="module">
+// Découpe les têtes des photos de pictures/people/<personne>/ et les enregistre dans
+// tetes/ (via outils/serveur.py), avec tetes/liste.json qui décrit tout pour le jeu :
+//   - player.* : la tête proposée aux joueurs dans l'accueil ;
+//   - les autres : les expressions utilisées par les boss.
+// Les rôles (laser des yeux, de la bouche, rires...) et les réglages particuliers d'une
+// photo (garder un chapeau...) sont dans pictures/roles.json, qui reste sur ce PC.
+//
+// Pour chaque photo : 1) on repère le visage, même penché ou petit (MediaPipe face
+// landmarker) ; 2) on le redresse et on zoome dessus ; 3) on découpe cheveux + visage
+// (MediaPipe selfie multiclass : 0 fond, 1 cheveux, 2 peau du corps, 3 visage,
+// 4 vêtements, 5 accessoires) ; 4) on note la position des yeux et de la bouche.
+import { FilesetResolver, ImageSegmenter, FaceLandmarker, InteractiveSegmenter } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const SORTIE = 512, TRAVAIL = 1024;
+const MODELES = "https://storage.googleapis.com/mediapipe-models/";
+const etat = document.getElementById("etat"), sortie = document.getElementById("sortie");
+window.extraction = { fini: false, ok: 0, echecs: [] };
+
+// Le serveur local coupe parfois une connexion : on réessaie quelques fois
+async function demander(url, options) {
+  for (let essai = 1; ; essai++) {
+    try { return await fetch(url, options); }
+    catch (e) { if (essai >= 5) throw e; await new Promise(r => setTimeout(r, 200 * essai)); }
+  }
+}
+const toile = (w, h = w) => new OffscreenCanvas(Math.round(w), Math.round(h));
+const slug = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+
+// ---- 1) Trouver le visage, en essayant plusieurs rotations ----
+// Renvoie, dans le repère de l'image d'origine : centre, taille, inclinaison.
+function trouverVisage(reperes, img) {
+  const max = Math.max(img.width, img.height), k = TRAVAIL / max;
+  let meilleur = null;
+  for (const deg of [0, 25, -25, 50, -50, 75, -75]) {
+    const a = deg * Math.PI / 180, c = toile(TRAVAIL), x = c.getContext("2d");
+    x.fillStyle = "#808080"; x.fillRect(0, 0, TRAVAIL, TRAVAIL);
+    x.translate(TRAVAIL / 2, TRAVAIL / 2); x.rotate(a); x.scale(k, k);
+    x.drawImage(img, -img.width / 2, -img.height / 2);
+    for (const p of reperes.detect(c).faceLandmarks || []) {
+      // retour au repère d'origine
+      const o = (i) => {
+        const dx = p[i].x * TRAVAIL - TRAVAIL / 2, dy = p[i].y * TRAVAIL - TRAVAIL / 2;
+        return { x: (dx * Math.cos(a) + dy * Math.sin(a)) / k + img.width / 2,
+                 y: (-dx * Math.sin(a) + dy * Math.cos(a)) / k + img.height / 2 };
+      };
+      const front = o(10), menton = o(152), g = o(33), d = o(263);
+      const hauteur = Math.hypot(menton.x - front.x, menton.y - front.y);
+      const angle = Math.atan2(d.y - g.y, d.x - g.x);
+      const cx = (front.x + menton.x) / 2, cy = (front.y + menton.y) / 2;
+      // le plus grand visage, plutôt au centre
+      const loin = Math.hypot(cx - img.width / 2, cy - img.height / 2) / max;
+      const note = hauteur / max * (1 - loin * 0.8);
+      if (!meilleur || note > meilleur.note * 1.08) meilleur = { cx, cy, hauteur, angle, note };
+    }
+    if (meilleur && deg === 0 && Math.abs(meilleur.angle) < 0.5) break;
+  }
+  return meilleur;
+}
+
+// ---- 2) Redresser et zoomer ----
+function aligner(img, f, zone) {
+  const cote = f.hauteur * zone, k = TRAVAIL / cote, c = toile(TRAVAIL), x = c.getContext("2d");
+  x.imageSmoothingQuality = "high";
+  x.translate(TRAVAIL / 2, TRAVAIL / 2); x.scale(k, k); x.rotate(-f.angle); x.translate(-f.cx, -f.cy);
+  x.drawImage(img, 0, 0);
+  return c;
+}
+
+// ---- 3) Découper ----
+function plusGrandeZone(garder, n, depart) {
+  const vu = new Uint8Array(n * n), pile = new Int32Array(n * n); let mieux = null;
+  const remplir = (s) => {
+    let h = 0; const px = []; pile[h++] = s; vu[s] = 1;
+    while (h) {
+      const p = pile[--h]; px.push(p); const x = p % n, y = (p / n) | 0;
+      if (x > 0 && garder[p - 1] && !vu[p - 1]) { vu[p - 1] = 1; pile[h++] = p - 1; }
+      if (x < n - 1 && garder[p + 1] && !vu[p + 1]) { vu[p + 1] = 1; pile[h++] = p + 1; }
+      if (y > 0 && garder[p - n] && !vu[p - n]) { vu[p - n] = 1; pile[h++] = p - n; }
+      if (y < n - 1 && garder[p + n] && !vu[p + n]) { vu[p + n] = 1; pile[h++] = p + n; }
+    }
+    return px;
+  };
+  if (depart !== undefined && garder[depart]) return remplir(depart);
+  for (let i = 0; i < n * n; i++) if (garder[i] && !vu[i]) { const z = remplir(i); if (!mieux || z.length > mieux.length) mieux = z; }
+  return mieux;
+}
+function boucherTrous(m, n) {
+  const dehors = new Uint8Array(n * n), pile = new Int32Array(n * n); let h = 0;
+  const pousser = (p) => { if (!m[p] && !dehors[p]) { dehors[p] = 1; pile[h++] = p; } };
+  for (let i = 0; i < n; i++) { pousser(i); pousser((n - 1) * n + i); pousser(i * n); pousser(i * n + n - 1); }
+  while (h) { const p = pile[--h], x = p % n, y = (p / n) | 0;
+    if (x > 0) pousser(p - 1); if (x < n - 1) pousser(p + 1); if (y > 0) pousser(p - n); if (y < n - 1) pousser(p + n); }
+  for (let p = 0; p < n * n; p++) if (!dehors[p]) m[p] = 1;
+}
+// Érosion (garder = 1) ou dilatation (garder = 0) par un carré, en temps constant
+function glisser(m, n, r, erosion) {
+  for (const horizontal of [true, false]) {
+    const src = m.slice();
+    for (let a = 0; a < n; a++) {
+      let s = 0; const lire = (b) => (b < 0 || b >= n) ? 0 : src[horizontal ? a * n + b : b * n + a];
+      for (let b = -r; b <= r; b++) s += lire(b);
+      for (let b = 0; b < n; b++) {
+        m[horizontal ? a * n + b : b * n + a] = erosion ? (s === 2 * r + 1 ? 1 : 0) : (s > 0 ? 1 : 0);
+        s += lire(b + r + 1) - lire(b - r);
+      }
+    }
+  }
+}
+
+function decouper(outils, c, L, reglage) {
+  const n = TRAVAIL, pt = (i) => ({ x: L[i].x * n, y: L[i].y * n });
+  const res = outils.segmenteur.segment(c);
+  const conf = res.confidenceMasks.map(m => m.getAsFloat32Array().slice());
+  res.close();
+  const front = pt(10), menton = pt(152), g = pt(234), d = pt(454);
+  const H = menton.y - front.y, W = Math.max(H * 0.6, d.x - g.x), cx = (g.x + d.x) / 2;
+  const garde = reglage.garder || "";             // "chapeau" : on garde ce qui est porté sur la tête
+  const z = { haut: reglage.haut ?? (garde ? 2.2 : 0.75), cote: reglage.cote ?? (garde ? 1.2 : 0.75), bas: reglage.bas ?? 0.06 };
+  const x0 = cx - W * (0.5 + (reglage.gauche ?? z.cote)), x1 = cx + W * (0.5 + (reglage.droite ?? z.cote));
+  const sourcils = front.y + H * 0.33, y0 = front.y - H * z.haut;
+  // objets désignés à la main sous le visage (écharpe, paille...) : on descend jusqu'à objetBas
+  const y1 = Math.max(menton.y + H * (reglage.cheveux ?? 0.55), reglage.objetBas ? sourcils + H * reglage.objetBas : 0);
+
+  // objets désignés à la main (chapeau...) : segmentation à partir d'un point
+  let objet = null;
+  for (const q of reglage.points || []) {
+    const r = outils.pointeur.segment(c, { keypoint: { x: (cx + q[0] * H) / n, y: (front.y + q[1] * H) / n } });
+    const masques = r.confidenceMasks.map(m => m.getAsFloat32Array().slice()); r.close();
+    const m = masques[masques.length - 1];
+    objet = objet ? objet.map((v, i) => Math.max(v, m[i])) : m;
+  }
+
+  const prob = new Float32Array(n * n), dur = new Uint8Array(n * n);
+  for (let p = 0; p < n * n; p++) {
+    const x = p % n, y = (p / n) | 0;
+    if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+    const o = objet && y < sourcils + H * (reglage.objetBas ?? 0) ? objet[p] : 0;   // objet désigné ici
+    // "arrondi" : le bas du visage est découpé suivant un grand ovale (menton, barbe et
+    // joues gardés en entier, cou et épaules coupés) ; plus grand = ovale plus large
+    const arrondi = reglage.arrondi, hautOvale = front.y + H * 0.35;   // (à hauteur des yeux)
+    if (arrondi && y > hautOvale) {
+      const u = (x - cx) / (W * 0.66 * arrondi), v = (y - hautOvale) / (menton.y - hautOvale + H * (z.bas + 0.03));
+      if (u * u + v * v > 1 && o < 0.5) continue;
+    } else if (y > menton.y - H * 0.25) {
+      const u = (x - menton.x) / (W * 0.62), v = (y - (menton.y - H * 0.25)) / (H * (0.25 + z.bas));
+      if (Math.abs(u) < 1 && u * u + v * v > 1 && conf[1][p] < 0.5 && o < 0.5) continue;
+      if (y > menton.y + H * z.bas && conf[1][p] < 0.5 && o < 0.5) continue;   // plus bas : cheveux (ou objet) seulement
+      // cheveux longs : ils descendent plus bas, en s'arrondissant (pas de coupe droite)
+      const a = (x - cx) / (W * 1.35), b = (y - menton.y) / (H * 0.5);
+      if (b > 0 && a * a + b * b > 1 && o < 0.5) continue;
+    }
+    let q = conf[1][p] + conf[3][p];
+    // "mains" (avec "arrondi") : la peau du corps dans l'ovale est gardée (main posée sur la joue...)
+    if (arrondi && reglage.mains && y > hautOvale) q += conf[2][p];
+    const surLeVisage = y > front.y - H * 0.05 && y < menton.y - H * 0.35 && Math.abs(x - cx) < W * 0.68;
+    const aCote = Math.abs(x - cx) > W * 0.5 && y < front.y + H * 0.8;
+    if (garde && (y < sourcils || aCote)) q += conf[5][p] + conf[4][p];            // chapeau, bonnet, casque
+    else if (garde === "casque" && Math.abs(x - cx) < W * 0.75) q += conf[5][p] + conf[4][p] * 0.5; // sangles
+    else if (surLeVisage) q += conf[5][p];                               // lunettes
+    q = Math.max(q, o);
+    prob[p] = Math.min(1, q); dur[p] = q > 0.5 ? 1 : 0;
+  }
+  // on gomme les fines excroissances, on garde le morceau qui contient le visage
+  const net = dur.slice(), r = Math.max(2, Math.round(H * 0.02));
+  glisser(net, n, r, true); glisser(net, n, r, false);
+  const nez = pt(1), centre = Math.round(nez.y) * n + Math.round(nez.x);
+  const principal = plusGrandeZone(net, n, centre);
+  const m = new Uint8Array(n * n); for (const p of principal) m[p] = 1;
+  boucherTrous(m, n);
+  const large = m.slice(); glisser(large, n, 5, false);
+
+  let a0 = n, b0 = n, a1 = 0, b1 = 0; const ia = new ImageData(n, n);
+  for (let p = 0; p < n * n; p++) {
+    if (!large[p]) continue;
+    const t = Math.max(0, Math.min(1, (prob[p] - 0.3) / 0.4));
+    const alpha = m[p] ? Math.max(t, dur[p] ? 0 : 1) : t;
+    if (alpha < 0.02) continue;
+    ia.data[p * 4 + 3] = alpha * 255;
+    const x = p % n, y = (p / n) | 0; if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y;
+  }
+  const al = toile(n); al.getContext("2d").putImageData(ia, 0, 0);
+  // "effacerAvant" : morceaux en trop à enlever, en formes [[x, y], ...] (de 0 à 1 dans la tête
+  // telle qu'elle était découpée sans eux) ; la tête est ensuite recadrée sans ces morceaux
+  if (reglage.effacerAvant) {
+    const c0 = Math.max(a1 - a0, b1 - b0) * 1.05, x0a = (a0 + a1) / 2 - c0 / 2, y0a = (b0 + b1) / 2 - c0 / 2;
+    const g2 = al.getContext("2d"); g2.save(); g2.globalCompositeOperation = "destination-out";
+    g2.filter = "blur(" + Math.max(1, Math.round(c0 * 0.006)) + "px)";
+    for (const forme of reglage.effacerAvant) {
+      g2.beginPath(); forme.forEach(([u, v], i) => (i ? g2.lineTo : g2.moveTo).call(g2, x0a + u * c0, y0a + v * c0)); g2.closePath(); g2.fill();
+    }
+    g2.restore();
+    const d2 = g2.getImageData(0, 0, n, n).data; a0 = n; b0 = n; a1 = 0; b1 = 0;
+    for (let p = 0; p < n * n; p++) {
+      if (d2[p * 4 + 3] < 5) continue;
+      const x = p % n, y = (p / n) | 0; if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y;
+    }
+  }
+  const cote = Math.max(a1 - a0, b1 - b0) * 1.05, sx = (a0 + a1) / 2 - cote / 2, sy = (b0 + b1) / 2 - cote / 2;
+  const s = toile(SORTIE), t = s.getContext("2d"); t.imageSmoothingQuality = "high";
+  t.drawImage(c, sx, sy, cote, cote, 0, 0, SORTIE, SORTIE);
+  t.globalCompositeOperation = "destination-in"; t.filter = "blur(1px)";
+  t.drawImage(al, sx, sy, cote, cote, 0, 0, SORTIE, SORTIE);
+  // retouches à la main : rectangles [x0, y0, x1, y1] à effacer (de 0 à 1 dans l'image)
+  t.filter = "none"; t.globalCompositeOperation = "destination-out";
+  for (const [u0, v0, u1, v1] of reglage.effacer || []) t.fillRect(u0 * SORTIE, v0 * SORTIE, (u1 - u0) * SORTIE, (v1 - v0) * SORTIE);
+  // ou des formes libres, au bord adouci : "effacerForme" : [[[x, y], [x, y], ...], ...]
+  for (const forme of reglage.effacerForme || []) {
+    t.save(); t.filter = "blur(" + Math.round(SORTIE * 0.006) + "px)"; t.beginPath();
+    forme.forEach(([x, y], i) => (i ? t.lineTo : t.moveTo).call(t, x * SORTIE, y * SORTIE));
+    t.closePath(); t.fill(); t.restore();
+  }
+
+  // ---- 4) Repères, de 0 à 1 dans l'image de sortie ----
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const X = (i) => (pt(i).x - sx) / cote, Y = (i) => (pt(i).y - sy) / cote;
+  const oeil = (e, i, h, b) => ({ x: r3((X(e) + X(i)) / 2), y: r3((Y(h) + Y(b)) / 2), l: r3(Math.abs(X(i) - X(e))), h: r3(Math.max(0.01, Math.abs(Y(b) - Y(h)))) });
+  const px = c.getContext("2d"); let rgb = [0, 0, 0], nb = 0;
+  for (const i of [50, 280, 205, 425]) { const d = px.getImageData(pt(i).x, pt(i).y, 1, 1).data; if (d[3] > 200) { rgb = rgb.map((v, j) => v + d[j]); nb++; } }
+  const borne = (v) => r3(Math.max(0, Math.min(1, v)));
+  return { image: s, visage: {
+    yeux: [oeil(33, 133, 159, 145), oeil(263, 362, 386, 374)],
+    bouche: { x: r3((X(61) + X(291)) / 2), y: r3((Y(13) + Y(14)) / 2), l: r3(Math.abs(X(291) - X(61))), h: r3(Math.abs(Y(17) - Y(0))), ouverte: r3(Math.abs(Y(14) - Y(13))) },
+    haut: borne(Y(10)), bas: borne(Y(152)), gauche: borne(X(234)), droite: borne(X(454)),
+    peau: "#" + rgb.map(v => Math.round(v / Math.max(1, nb)).toString(16).padStart(2, "0")).join(""),
+  } };
+}
+
+// Version de la méthode de découpe : à changer quand decouper() & co changent, pour que
+// toutes les têtes soient refaites (sinon, cocher « tout redécouper »)
+const METHODE = "decoupe-2026-12-19";
+const empreinte = async (x) => [...new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(JSON.stringify(x))))]
+  .slice(0, 8).map(b => b.toString(16).padStart(2, "0")).join("");
+
+// Les modèles de MediaPipe ne sont chargés que s'il y a vraiment une photo à découper
+let outilsCharges = null;
+function chargerOutils() {
+  return outilsCharges ??= (async () => {
+    etat.textContent = "Chargement des modèles…";
+    const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    const creer = (T, chemin, o) => T.createFromOptions(vision, { baseOptions: { modelAssetPath: MODELES + chemin }, runningMode: "IMAGE", ...o });
+    return {
+      segmenteur: await creer(ImageSegmenter, "image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite", { outputCategoryMask: false, outputConfidenceMasks: true }),
+      reperes: await creer(FaceLandmarker, "face_landmarker/face_landmarker/float16/1/face_landmarker.task", { numFaces: 5, minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3 }),
+      pointeur: await creer(InteractiveSegmenter, "interactive_segmenter/magic_touch/float32/1/magic_touch.tflite", { outputCategoryMask: false, outputConfidenceMasks: true }),
+    };
+  })();
+}
+
+async function lancer(toutRefaire) {
+  // têtes de la dernière extraction, retrouvées par leur empreinte (photo + réglage + méthode)
+  const anciennes = new Map(), parNom = new Map();
+  if (!toutRefaire) {
+    try {
+      const r = await demander("../tetes/liste.json");
+      if (r.ok) {
+        const a = await r.json();
+        for (const e of [...(a.tetes || []), ...(a.boss || []).flatMap(b => b.images || [])]) {
+          if (e.sig) anciennes.set(e.sig, e); else parNom.set(e.fichier, e);
+        }
+      }
+    } catch (e) {}
+  }
+  // (une liste d'avant les empreintes : on reprend chaque tête d'après son nom de fichier,
+  // ce qui suppose que les photos n'ont pas changé depuis ; ça ne sert qu'une fois)
+  const ancienneVersion = !anciennes.size && parNom.size > 0;
+  window.extraction.reprises = 0;
+  let roles = {};
+  try { const r = await demander("../pictures/roles.json"); if (r.ok) roles = await r.json(); } catch (e) {}
+  const photos = await (await demander("photos")).json();     // [{ personne, fichier }]
+  await demander("tetes/commencer", { method: "POST" });      // dossier de préparation, à part
+
+  const tetes = [], boss = [], sourcesBoss = {};
+  const personnes = [...new Set(photos.map(p => p.personne))];
+  for (const personne of personnes) {
+    const rp = roles[personne] || {}, code = slug(personne);
+    const h = document.createElement("h2"); h.textContent = personne; sortie.appendChild(h);
+    const zoneRes = document.createElement("div"); zoneRes.className = "resultats"; sortie.appendChild(zoneRes);
+    const images = []; let num = 0;
+    // sons de la personne (mp3) : copiés tels quels, joués quand ses boss changent d'expression
+    const sons = [];
+    // ("sons": false dans roles.json : on ne s'en sert pas)
+    for (const { fichier } of photos.filter(p => p.personne === personne && /\.mp3$/i.test(p.fichier) && rp.sons !== false)) {
+      const nom = code + "-son-" + sons.length + ".mp3";
+      const corps = await (await demander("../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(fichier))).blob();
+      const rep = await demander("tetes/" + nom, { method: "POST", body: corps });
+      if (rep.ok) sons.push({ fichier: nom, v: String(corps.size) });
+      else window.extraction.echecs.push(personne + "/" + fichier + " : son refusé");
+    }
+    for (const { fichier } of photos.filter(p => p.personne === personne && !/\.mp3$/i.test(p.fichier))) {
+      const joueur = /^player[._]/i.test(fichier), n = joueur ? null : num++;
+      const reglage = { ...((rp.reglages || {})[fichier] || {}) };
+      // consigne dans le nom : on garde ce qui est porté sur la tête (les objets sous le visage
+      // se désignent dans roles.json avec "points" et "objetBas")
+      if (/instruction/i.test(fichier) && reglage.garder === undefined && /chapeau|bonn?et|casque|capuche|cornes/i.test(fichier)) {
+        reglage.garder = /casque/i.test(fichier) ? "casque" : "chapeau";
+      }
+      etat.textContent = personne + " : " + fichier;
+      const fig = document.createElement("figure"); zoneRes.appendChild(fig);
+      const legende = document.createElement("figcaption");
+      const nom = code + "-" + (joueur ? "joueur" : n) + ".webp";
+      const infos = photos.find(p => p.personne === personne && p.fichier === fichier);
+      const sig = await empreinte([METHODE, personne, fichier, infos.taille, infos.date, reglage]);
+      try {
+        if (reglage.ignorer) { legende.textContent = n + " : ignorée"; fig.appendChild(legende); continue; }
+        // déjà découpée avec la même photo et le même réglage : on la reprend telle quelle
+        const ancienne = anciennes.get(sig) || (ancienneVersion ? parNom.get(nom) : null);
+        if (ancienne) {
+          const r = await demander("../tetes/" + ancienne.fichier);
+          if (r.ok) {
+            const blob = await r.blob();
+            const rep = await demander("tetes/" + nom, { method: "POST", body: blob });
+            if (!rep.ok) throw new Error("enregistrement impossible");
+            const e = { fichier: nom, v: ancienne.v, visage: ancienne.visage, sig };
+            if (joueur) tetes.push({ nom: personne, ...e }); else images.push({ source: fichier, ...e });
+            const im = document.createElement("img"); im.src = URL.createObjectURL(blob); im.width = 90; fig.appendChild(im);
+            legende.textContent = (joueur ? "joueur" : n) + " · reprise";
+            window.extraction.ok++; window.extraction.reprises++;
+            fig.appendChild(legende);
+            continue;
+          }
+        }
+        const outils = await chargerOutils();
+        etat.textContent = personne + " : " + fichier;
+        const img = await createImageBitmap(await (await demander("../pictures/people/" + encodeURIComponent(personne) + "/" + encodeURIComponent(fichier))).blob());
+        const f = trouverVisage(outils.reperes, img);
+        if (!f) throw new Error("aucun visage trouvé");
+        // (on réessaie avec un autre cadrage si le visage n'est pas retrouvé)
+        let c, L;
+        for (const z of [1, 0.85, 1.2, 0.7]) {
+          c = aligner(img, f, (reglage.zone ?? (reglage.garder ? 4 : 2.9)) * z);
+          L = (outils.reperes.detect(c).faceLandmarks || []).sort((a, b) => Math.hypot(a[1].x - .5, a[1].y - .5) - Math.hypot(b[1].x - .5, b[1].y - .5))[0];
+          if (L) break;
+        }
+        if (!L) throw new Error("visage perdu après redressement");
+        let { image, visage } = decouper(outils, c, L, reglage);
+        // "miroir" : la découpe est retournée (la tête d'un joueur doit regarder vers la droite)
+        if (reglage.miroir) {
+          const m = toile(SORTIE), x = m.getContext("2d"); x.translate(SORTIE, 0); x.scale(-1, 1); x.drawImage(image, 0, 0); image = m;
+          const r = (v) => Math.round((1 - v) * 1000) / 1000;
+          visage = { ...visage, yeux: visage.yeux.map(o => ({ ...o, x: r(o.x) })).reverse(), bouche: { ...visage.bouche, x: r(visage.bouche.x) },
+                     gauche: r(visage.droite), droite: r(visage.gauche) };
+        }
+        const blob = await image.convertToBlob({ type: "image/webp", quality: 0.86 });
+        const rep = await demander("tetes/" + nom, { method: "POST", body: blob });
+        if (!rep.ok) throw new Error("enregistrement impossible");
+        const v = [...new Uint8Array(await crypto.subtle.digest("SHA-1", await blob.arrayBuffer()))].slice(0, 5).map(b => b.toString(16).padStart(2, "0")).join("");
+        if (joueur) tetes.push({ nom: personne, fichier: nom, v, visage, sig }); else images.push({ source: fichier, fichier: nom, v, visage, sig });
+        const cadre = document.createElement("div"); cadre.className = "cadre";
+        const im = document.createElement("img"); im.src = URL.createObjectURL(blob);
+        const cv = document.createElement("canvas"); cv.width = cv.height = 180; const q = cv.getContext("2d"); q.strokeStyle = "#f00";
+        for (const b of [...visage.yeux, visage.bouche]) { q.beginPath(); q.ellipse(b.x * 180, b.y * 180, b.l * 90, Math.max(2, b.h * 90), 0, 0, 7); q.stroke(); }
+        cadre.append(im, cv); fig.appendChild(cadre);
+        legende.textContent = (joueur ? "joueur" : n) + " · " + Math.round(blob.size / 1024) + " ko";
+        window.extraction.ok++;
+      } catch (e) {
+        legende.className = "erreur"; legende.textContent = (n ?? "joueur") + " : " + e.message;
+        window.extraction.echecs.push(personne + "/" + fichier + " : " + e.message);
+      }
+      fig.appendChild(legende);
+    }
+    // rôles des expressions ; sans consigne, tout sert d'expression
+    const r = {}; for (const k of ["yeux", "bouche", "ha", "he", "ho"]) r[k] = (rp[k] || []).map(f => images.findIndex(i => i.source === f)).filter(i => i >= 0);
+    // "animation" (roles.json) : style d'animation des yeux et de la bouche propre à la personne
+    const animation = Number.isInteger(rp.animation) ? rp.animation : undefined;
+    if (images.length) boss.push({ images: images.map(({ source, ...i }) => i), roles: r, sons, animation });
+    sourcesBoss[personne] = Object.fromEntries(images.map(i => [i.fichier, i.source]));
+  }
+  // (privé, pour l'outil expressions.html : quelle photo a donné quelle tête de boss)
+  await demander("sources", { method: "POST", body: JSON.stringify(sourcesBoss) });
+  await demander("tetes/liste.json", { method: "POST", body: JSON.stringify({ tetes, boss }, null, 1) });
+  // tout est prêt : le serveur sauvegarde l'ancien dossier tetes/ puis le remplace
+  const fin = await (await demander("tetes/terminer", { method: "POST" })).json();
+  if (!fin.ok) throw new Error(fin.erreur || "remplacement refusé");
+  window.extraction.sauvegarde = fin.sauvegarde;
+  etat.textContent = `Terminé : ${window.extraction.ok} tête(s) (dont ${window.extraction.reprises} reprise(s) telles quelles), ${window.extraction.echecs.length} échec(s).`;
+  window.extraction.fini = true;
+}
+document.getElementById("lancer").onclick = (ev) => {
+  ev.target.disabled = true;
+  etat.textContent = "Préparation…";
+  lancer(document.getElementById("tout").checked).catch((e) => { etat.className = "erreur"; etat.textContent = "Erreur : " + e.message; window.extraction.fini = true; window.extraction.erreur = e.stack; });
+};
+</script>
+</body>
+</html>
