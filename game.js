@@ -73,7 +73,9 @@ const COULEUR_DRONE = "#dc2626";
 const COULEUR_DRONE_TIREUR = "#7c3aed";
 const CHUTE_MORTELLE = -(50 + 110);    // éliminé une fois sorti par le bas de l'écran
 const LARGEUR_VISAGE = 1.9;            // largeur d'un visage (photo), en rayons de tête
-const ZONE_TETE_RX = 0.9, ZONE_TETE_RY = 1.0;   // ovale de la tête qui prend les coups (en rayons), le même pour tous
+// ovale de la tête qui prend les coups (en rayons de tête), le même pour tous : le plus grand qui reste
+// dans le dessin des 14 têtes, remonté vers le front (ZONE_TETE_HAUT) où il y a plus de place
+const ZONE_TETE_RX = 0.9, ZONE_TETE_RY = 1.5, ZONE_TETE_HAUT = 0.5;
 
 const DUREE_CLASSEMENT_MS = 15000;     // classement (et récap) affiché avant le retour en salle d'attente
 const COMPTE_A_REBOURS_MS = 3000;      // tout le monde prêt -> la partie démarre 3 s après (Échap annule)
@@ -1138,11 +1140,12 @@ function lancerJeu(nom, tete) {
     const d = moi.dir < 0 ? -1 : 1, R = RAYON_TETE;
     const tx = moi.baisse ? moi.x + d * (6 + R) : moi.x, ty = moi.y + (moi.baisse ? R + 2 : 64 + R);
     const zones = [zoneCorps()];
-    const rx = ZONE_TETE_RX * R, ry = ZONE_TETE_RY * R, N = 8;
+    const rx = ZONE_TETE_RX * R, ry = ZONE_TETE_RY * R, N = 12;
     for (let k = -N / 2; k < N / 2; k++) {
       const y0 = k / (N / 2) * ry, y1 = (k + 1) / (N / 2) * ry, loin = Math.max(Math.abs(y0), Math.abs(y1));
       const l = rx * Math.sqrt(Math.max(0, 1 - (loin / ry) ** 2));
-      if (l > 0) zones.push({ x0: tx - l, x1: tx + l, y0: ty + y0, y1: ty + y1 });
+      const cy = ty + ZONE_TETE_HAUT * R;
+      if (l > 0) zones.push({ x0: tx - l, x1: tx + l, y0: cy + y0, y1: cy + y1 });
     }
     return zones;
   }
