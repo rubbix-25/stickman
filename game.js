@@ -22,8 +22,14 @@ const VUE_H = 600;
 const SOL_MARGE = 50;           // hauteur sous le sol, en bas de l'écran
 const BORD = 15;                // on ne peut pas sortir de l'écran (marge)
 const DEFILEMENT = 30;          // vitesse de l'écran vers la droite (unités / s)
-// le monde est généré par tronçons : l'écran en fait défiler un toutes les X s (reglages.js : tronconS)
-const TRONCON = Math.round(Math.max(5, (typeof (window.REGLAGES || {}).tronconS === "number" ? window.REGLAGES.tronconS : 20)) * DEFILEMENT);
+// le monde est généré par tronçons : l'écran en fait défiler un toutes les TRONCON_S secondes
+// (reglages.js : tronconS). Le tronçon 0 commence au bord droit de l'écran de départ : il entre
+// à l'écran dès le début de la partie, le tronçon n au bout de n × TRONCON_S secondes. L'écran
+// de départ (tronçons négatifs) n'a que des plates-formes.
+const TRONCON_S = Math.max(2, typeof (window.REGLAGES || {}).tronconS === "number" ? window.REGLAGES.tronconS : 12);
+const TRONCON = Math.round(TRONCON_S * DEFILEMENT);
+const ORIGINE_TRONCONS = 1000;   // (= VUE_L : le bord droit de l'écran de départ)
+const numeroTroncon = x => Math.floor((x - ORIGINE_TRONCONS) / TRONCON);
 
 const VITESSE = 280;            // marche
 const VITESSE_ACCROUPI = 120;   // plus lent quand on est accroupi
@@ -335,9 +341,10 @@ const monde = {
 };
 
 function tMonde(maintenant = performance.now()) { return maintenant + monde.decalage; }
-// Premier tronçon qui entre à l'écran après X secondes de jeu (réglages « apresS »)
+// Premier tronçon qui entre à l'écran après X secondes de jeu (réglages « apresS ») :
+// 0 → le tronçon 0 (dès le début), 12 → le tronçon 1 (avec des tronçons de 12 s)...
 function tronconApres(s, defaut) {
-  return Math.max(0, Math.ceil((regNombre(s, defaut) * DEFILEMENT + VUE_L) / TRONCON));
+  return Math.max(0, Math.ceil(regNombre(s, defaut) / TRONCON_S - 1e-9));
 }
 function cameraA(T) { return monde.phase === "attente" ? 0 : Math.max(0, T / 1000 * DEFILEMENT); }
 
@@ -376,10 +383,10 @@ function genererTroncon(i) {
   if (monde.phase === "attente") {
     // chaque plateforme est rangée dans le tronçon où elle commence (les collisions ne
     // regardent que les tronçons proches du joueur)
-    const plateformes = PLATEFORMES_SALLE.filter(p => Math.floor(p.x / TRONCON) === i);
+    const plateformes = PLATEFORMES_SALLE.filter(p => numeroTroncon(p.x) === i);
     return { plateformes, drones: [], coeur: null, potion: null, trous: [] };
   }
-  const debut = i * TRONCON;
+  const debut = ORIGINE_TRONCONS + i * TRONCON;
   const r = aleatoire(hachage(monde.graine, i, 7));
 
   // Plateformes : 7 à 9 essais pour 600 de large (moins si le tronçon est plus court), sur 5 hauteurs ; on écarte celles qui
@@ -395,14 +402,14 @@ function genererTroncon(i) {
     if (!gene) plateformes.push({ x, y, w });
   }
 
-  // Drones : à partir du 2e tronçon (ou plus tard, voir reglages.js), entre min et max
+  // Drones : à partir du tronçon voulu (apresS, voir reglages.js), entre min et max
   // par tronçon. Certains (violets) tirent vers la gauche.
   const drones = [];
   // (reglages.js : drones.rouges et drones.violets, chacun avec apresS, min, max)
   const RD = REG.drones || {};
   for (const [tireur, R, defauts] of [[false, RD.rouges || {}, [0, 1, 3]], [true, RD.violets || {}, [26, 0, 1]]]) {
     if (R.actifs === false) continue;
-    if (i < Math.max(1, regNombre(R.apresS, defauts[0]) > 0 ? tronconApres(R.apresS, defauts[0]) : 1)) continue;
+    if (i < tronconApres(R.apresS, defauts[0])) continue;
     const dMin = Math.round(regNombre(R.min, defauts[1])), dMax = Math.max(dMin, Math.round(regNombre(R.max, defauts[2])));
     const nd = dMin + Math.min(dMax - dMin, Math.floor(r() * (dMax - dMin + 1)));
     for (let k = 0; k < nd; k++) {
@@ -431,7 +438,7 @@ function genererTroncon(i) {
   // Une potion, aussi rare qu'un cœur, sur une autre plateforme (tirage à part)
   let potion = null;
   const rp = aleatoire(hachage(monde.graine, i, 11));
-  if (potionForcee() ? i >= 1 : i >= tronconApres((REG.potions || {}).apresS, 46) && rp() < regNombre((REG.potions || {}).chancePct, 18) / 100) {
+  if (potionForcee() ? i >= 0 : i >= tronconApres((REG.potions || {}).apresS, 46) && rp() < regNombre((REG.potions || {}).chancePct, 18) / 100) {
     const libres = plateformes.filter(p => !coeur || p.x + p.w / 2 !== coeur.x);
     const p = libres.length ? libres[Math.floor(rp() * libres.length)] : null;
     potion = { id: "p" + i, x: p ? p.x + p.w / 2 : debut + TRONCON / 2 + 60, y: (p ? p.y : 0) + 28 };
@@ -440,7 +447,7 @@ function genererTroncon(i) {
   // Un trou dans le sol de temps en temps (assez étroit pour être sauté :
   // un saut couvre environ 300 unités en largeur)
   const trous = [];
-  if (i >= 1 && r() < regNombre((REG.trous || {}).chancePct, 35) / 100) {
+  if (i >= 0 && r() < regNombre((REG.trous || {}).chancePct, 35) / 100) {
     const w = 70 + r() * 50;
     trous.push({ x: debut + 60 + r() * (TRONCON - w - 120), w });
   }
@@ -489,7 +496,7 @@ function tirsDrone(d, T) {
 
 // Tronçons qui touchent la zone [x0, x1]
 function* tronconsEntre(x0, x1) {
-  for (let i = Math.max(0, Math.floor(x0 / TRONCON)); i <= Math.floor(x1 / TRONCON); i++) yield troncon(i);
+  for (let i = Math.max(numeroTroncon(0), numeroTroncon(x0)); i <= numeroTroncon(x1); i++) yield troncon(i);
 }
 
 function trouverDrone(id) {
@@ -883,7 +890,7 @@ function lancerJeu(nom, tete) {
     // Un nouveau venu dit bonjour : on lui répond avec notre état et ce qu'on sait du monde
     if (m.t === "salut") {
       net.send({ t: "etat", ...etat() });
-      const premier = Math.floor(cameraA(tMonde()) / TRONCON) - 1;
+      const premier = numeroTroncon(cameraA(tMonde())) - 1;
       const recent = (id) => parseInt(String(id).replace(/^[cp]/, ""), 10) >= premier;
       net.send({
         t: "monde", id: moi.id, s: monde.graine,

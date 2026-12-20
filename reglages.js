@@ -6,13 +6,16 @@
 // profitent, il faut remettre le jeu en ligne. Tous les joueurs d'une partie
 // doivent avoir les mêmes réglages (sinon ils ne verraient pas le même monde).
 //
-// Repère : le monde est fait de « tronçons » ; l'écran en fait défiler un toutes les
-// tronconS secondes (voir juste en dessous).
+// Repère : le monde est fait de « tronçons ». L'écran de départ est vide (seulement des
+// plates-formes) ; le tronçon 0 commence à son bord droit et entre à l'écran dès le début,
+// puis un nouveau tronçon arrive toutes les tronconS secondes (voir juste en dessous).
+// Les « apresS » se comptent depuis le début de la partie : avec des tronçons de 12 s,
+// apresS: 0 → dès le tronçon 0, apresS: 12 → à partir du tronçon 1, apresS: 36 → du tronçon 3...
 // ====================================================================
 
 window.REGLAGES = {
-  tronconS: 12,          // durée d'un tronçon : drones, cœurs, potions et trous sont tirés au
-                         // sort pour chaque tronçon (plus court = plus souvent)
+  tronconS: 12,          // durée d'un tronçon (s) : drones, cœurs, potions et trous sont tirés
+                         // au sort pour chaque tronçon (plus court = plus souvent)
 
   boss: {
     actifs: true,        // false : aucun boss
@@ -35,16 +38,16 @@ window.REGLAGES = {
     tirS: 1.5,           // un tir de drone violet toutes les X secondes
 
     // Pour chaque type : nombre de drones par tronçon, tiré au hasard entre
-    // min et max, à partir de apresS secondes de jeu (0 : dès le début)
+    // min et max, à partir de apresS secondes de jeu (0 : dès le tronçon 0)
     rouges: {
       actifs: true,      // false : aucun drone rouge
-      apresS: 0,
-      min: 3,
-      max: 6,
+      apresS: 12,
+      min: 1,
+      max: 4,
     },
     violets: {           // ceux qui tirent
       actifs: true,      // false : aucun drone violet
-      apresS: 20,
+      apresS: 36,
       min: 1,
       max: 2,
     },
