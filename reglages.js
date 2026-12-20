@@ -22,8 +22,8 @@ window.REGLAGES = {
     ordre: "ABC",        // ordre des types, répété en boucle. A : tête géante à lasers,
                          // B : tête qui surgit dans un coin, C : dragon à 3 têtes.
                          // Exemples : "ABC", "AABBC", "CBA", "C" (que des dragons)
-    premierS: 60,        // secondes avant l'arrivée du premier boss
-    entreDeuxS: 45,      // secondes entre la mort d'un boss et l'arrivée du suivant
+    premierS: 45,        // secondes avant l'arrivée du premier boss
+    entreDeuxS: 30,      // secondes entre la mort d'un boss et l'arrivée du suivant
     vies: { A: 10, B: 5, C: 3 },   // tirs pour battre chaque type de boss, PAR JOUEUR encore en vie à son
                                    // arrivée (dragon : pour chacune de ses 3 têtes). Ex. : à 4 joueurs en vie,
                                    // A: 10 → 40 tirs, B: 5 → 20, C: 3 → 12 par tête
@@ -36,7 +36,7 @@ window.REGLAGES = {
 
   drones: {
     actifs: true,        // false : aucun drone (ni rouge, ni violet)
-    tirS: 1.5,           // un tir de drone violet toutes les X secondes
+    tirS: 1.4,           // un tir de drone violet toutes les X secondes
 
     // Le tronçon -1 : la partie droite de l'écran de départ, déjà à l'écran
     // quand la partie commence. Mettre des drones ici : il y en a dès le début.
