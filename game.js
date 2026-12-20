@@ -12,7 +12,7 @@ try { localStorage.removeItem("stickman-lien"); } catch (e) {}
 // Exemple : index.html?salle=soiree42&titre=La%20Grande%20Bataille
 const params = new URLSearchParams(location.search);
 const SALLE = (params.get("salle") || "principale").slice(0, 40);
-const TITRE = (params.get("titre") || "Stickman").slice(0, 60);
+const TITRE = (params.get("titre") || "La foi des Salinois").slice(0, 60);
 
 // ---------- Réglages du jeu ----------
 // Tout est en "unités monde". L'écran montre toujours une zone de VUE_L x VUE_H
