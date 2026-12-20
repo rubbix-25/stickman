@@ -400,7 +400,11 @@ function surLaPhoto(o, x, y) {
   return bandes.some(b => w >= b.haut && w < b.bas && u >= b.gauche && u <= b.droite);
 }
 function toucheBoss(b, x, y) {
-  const g = b.tetes.find(o => o.touchable && (dansOvale(o, x, y) || surLaPhoto(o, x, y)));
+  // la photo compte aussi (haut des cheveux...), mais pas sous le bas de l'ovale du visage :
+  // les cheveux qui pendent sous le menton ne comptent pas. Ainsi, les têtes du haut (boss B
+  // dans un coin du haut, tête du haut du dragon) ne sont pas touchables par un tir depuis
+  // le sol, même en sautant (une balle monte au plus vers 290) : il faut monter sur les plateformes.
+  const g = b.tetes.find(o => o.touchable && (dansOvale(o, x, y) || (y >= o.cy - o.ry && surLaPhoto(o, x, y))));
   if (g) return g.i || 0;
   return b.corps && b.corps.touchable && dansOvale(b.corps, x, y) ? -1 : null;
 }
