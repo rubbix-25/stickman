@@ -31,9 +31,15 @@ html, body {
   gap: 10px;
   width: min(760px, 100%);
 }
-#form-rejoindre > label, #form-rejoindre > input, #form-rejoindre > button[type="submit"] {
+#form-rejoindre > button[type="submit"] {
   width: min(320px, 100%); align-self: center;
 }
+/* « Pseudo : » à gauche du champ */
+#ligne-pseudo {
+  display: flex; align-items: center; gap: 10px;
+  width: min(380px, 100%); align-self: center;
+}
+#ligne-pseudo input { flex: 1; min-width: 0; }
 
 #form-rejoindre label { font-weight: 600; text-align: left; }
 

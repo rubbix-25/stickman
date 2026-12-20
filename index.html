@@ -9,15 +9,17 @@
   <title>La foi des Salinois</title>
   <!-- ?v=... : numéro de version, augmenté à chaque mise en ligne pour que les
        navigateurs rechargent les fichiers au lieu d'utiliser une ancienne copie -->
-  <link rel="stylesheet" href="style.css?v=2026122018">
+  <link rel="stylesheet" href="style.css?v=2026122019">
 </head>
 <body>
   <!-- Lobby -->
   <main id="lobby">
     <h1 id="titre">La foi des Salinois</h1>
     <form id="form-rejoindre" autocomplete="off">
-      <label for="nom">Ton nom</label>
-      <input id="nom" maxlength="16" placeholder="ex. Bob" required>
+      <div id="ligne-pseudo">
+        <label for="nom">Pseudo :</label>
+        <input id="nom" maxlength="16" placeholder="ex. Bob" required>
+      </div>
       <div id="choix-tete" hidden>
         <div id="grille-tetes" role="radiogroup" aria-label="Choix de la tête"></div>
       </div>
@@ -64,10 +66,10 @@
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.min.js"></script>
-  <script src="config.js?v=2026122018"></script>
-  <script src="reglages.js?v=2026122018"></script>
-  <script src="net.js?v=2026122018"></script>
-  <script src="boss.js?v=2026122018"></script>
-  <script src="game.js?v=2026122018"></script>
+  <script src="config.js?v=2026122019"></script>
+  <script src="reglages.js?v=2026122019"></script>
+  <script src="net.js?v=2026122019"></script>
+  <script src="boss.js?v=2026122019"></script>
+  <script src="game.js?v=2026122019"></script>
 </body>
 </html>
