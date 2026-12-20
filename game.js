@@ -1276,8 +1276,9 @@ function lancerJeu(nom, tete) {
       if (haut && accroupiVerrouille) accroupiVerrouille = false;   // sauter fait se relever
       const bas = (inverse ? f.haut : f.bas) || accroupiVerrouille;
 
-      // S'accroupir (au sol ou sur une plateforme : on ne passe pas au travers)
-      moi.baisse = bas && moi.sol;
+      // S'accroupir : au sol, sur une plateforme (on ne passe pas au travers), mais aussi en
+      // l'air (pendant un saut, ou en tombant d'une plateforme en restant baissé)
+      moi.baisse = bas;
       // Sauter : seulement si on a les pieds posés et qu'on est debout
       if (haut && moi.sol && !moi.baisse) { moi.vy = IMPULSION_SAUT; moi.sol = false; }
 
@@ -1302,7 +1303,7 @@ function lancerJeu(nom, tete) {
       // Déplacement, sans sortir de l'écran (le bord gauche pousse les retardataires)
       moi.marche = sens !== 0;
       if (sens) moi.dir = sens;
-      moi.vx = sens * (moi.baisse ? VITESSE_ACCROUPI : VITESSE);
+      moi.vx = sens * (moi.baisse && moi.sol ? VITESSE_ACCROUPI : VITESSE);   // en l'air, baissé ou non : même vitesse
       const xAvant = moi.x;
       moi.x = Math.max(cam + BORD, Math.min(cam + VUE_L - BORD, moi.x + moi.vx * dt));
       moi.phase = moi.marche && moi.sol ? moi.phase + dt * (moi.baisse ? 6 : 10) : 0;
