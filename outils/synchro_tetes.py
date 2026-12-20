@@ -123,8 +123,9 @@ def main():
             liste = json.load(f)
     except FileNotFoundError:
         sys.exit("Pas de tetes/liste.json : lance d'abord l'extraction (outils/extraire.html).")
-    # têtes des joueurs + expressions des boss
+    # têtes des joueurs + expressions des boss + leurs voix
     images = [t["fichier"] for t in liste["tetes"]] + [i["fichier"] for p in liste.get("boss", []) for i in p["images"]]
+    images += [s["fichier"] for p in liste.get("boss", []) for s in p.get("sons", [])]   # voix des boss (mp3)
     a_garder = {f"{code_dossier}/{f}" for f in images} | {f"{code_dossier}/liste.json"}
 
     # 3) Envoi des têtes dans le dossier secret (on remplace si elles existent)
