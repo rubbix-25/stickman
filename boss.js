@@ -18,10 +18,12 @@
 const R_BOSS = (window.REGLAGES || {}).boss || {};
 const nombre = (x, defaut, min = 0) => (typeof x === "number" && isFinite(x) && x >= min ? x : defaut);
 const BOSS_ACTIFS = R_BOSS.actifs !== false;   // false : pas de boss, sauf avec &boss=A, B ou C dans le lien (en local)
-// tirs pour battre un boss, par type (type C : pour chaque tête) ; "vies: 10" vaut pour les trois
+// tirs pour battre un boss, PAR JOUEUR encore en vie à son arrivée, par type (type C : pour
+// chaque tête) ; "vies: 10" vaut pour les trois
 const VIES_PAR_TYPE = Object.fromEntries(["A", "B", "C"].map(t =>
   [t, Math.round(nombre(R_BOSS.vies && typeof R_BOSS.vies === "object" ? R_BOSS.vies[t] : R_BOSS.vies, 10, 1))]));
-const viesMax = k => VIES_PAR_TYPE[planBoss(k).type];
+// (monde.joueursBoss : joueurs en vie à l'arrivée du boss k, compté une fois pour tous, voir game.js)
+const viesMax = k => VIES_PAR_TYPE[planBoss(k).type] * Math.max(1, monde.joueursBoss.get(k) || 1);
 const BOSS_PREMIER_S = nombre(R_BOSS.premierS, 27);          // le premier arrive après X s
 const BOSS_DELAI_S = nombre(R_BOSS.entreDeuxS, 60);          // puis X s après chaque victoire
 const BOSS_ORDRE = (String(R_BOSS.ordre || "").toUpperCase().match(/[ABC]/g) || ["A", "B", "C"]).join("");

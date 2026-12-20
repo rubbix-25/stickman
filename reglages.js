@@ -23,8 +23,10 @@ window.REGLAGES = {
                          // B : tête qui surgit dans un coin, C : dragon à 3 têtes.
                          // Exemples : "ABC", "AABBC", "CBA", "C" (que des dragons)
     premierS: 60,        // secondes avant l'arrivée du premier boss
-    entreDeuxS: 50,      // secondes entre la mort d'un boss et l'arrivée du suivant
-    vies: { A: 50, B: 25, C: 15 },   // tirs pour battre chaque type de boss (dragon : pour chacune de ses 3 têtes)
+    entreDeuxS: 45,      // secondes entre la mort d'un boss et l'arrivée du suivant
+    vies: { A: 10, B: 5, C: 3 },   // tirs pour battre chaque type de boss, PAR JOUEUR encore en vie à son
+                                   // arrivée (dragon : pour chacune de ses 3 têtes). Ex. : à 4 joueurs en vie,
+                                   // A: 10 → 40 tirs, B: 5 → 20, C: 3 → 12 par tête
     accelerationPct: 20, // chaque boss attaque X % plus vite que le précédent du même type
     animation: 1,        // style des yeux et de la bouche : 0 = marionnette d'origine, 1 = marionnette
                          // soignée, 2 = élastique, 3 = cartoon, 4 = muppet, 5 = possédé

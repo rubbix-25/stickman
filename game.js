@@ -313,6 +313,7 @@ const monde = {
   morts: new Map(),       // boss n° k -> temps de jeu où il a été vaincu
   degats: new Map(),      // tête de boss (cleVie) -> nombre de tirs reçus
   tetesMortes: new Map(), // tête de dragon (cleVie) -> temps de jeu où elle a été tuée
+  joueursBoss: new Map(), // boss n° k -> joueurs en vie à son arrivée (ses vies en dépendent)
   finDepuis: null,        // depuis quand tout le monde est éliminé
   tousPretsDepuis: null,  // salle d'attente : depuis quand tout le monde est prêt
 };
@@ -731,6 +732,7 @@ function lancerJeu(nom, tete) {
     monde.morts.clear();
     monde.degats.clear();
     monde.tetesMortes.clear();
+    monde.joueursBoss.clear();
     coupsRecus.clear(); sonsJoues.clear();
     monde.finDepuis = null;
     monde.tousPretsDepuis = null;
@@ -821,6 +823,13 @@ function lancerJeu(nom, tete) {
       }
       for (const [c, quand] of m.tetesMortes || []) if (typeof quand === "number" && !monde.tetesMortes.has(c | 0)) monde.tetesMortes.set(c | 0, quand);
       for (const [k, n] of m.degats || []) monde.degats.set(k | 0, Math.max(monde.degats.get(k | 0) || 0, n | 0));
+      for (const [k, n] of m.joueursBoss || []) if ((n | 0) > 0) monde.joueursBoss.set(k | 0, n | 0);
+      return;
+    }
+
+    if (m.t === "joueursBoss") {
+      // le joueur de référence a compté les joueurs en vie à l'arrivée du boss k : ce nombre fait foi
+      if (m.s === monde.graine && (m.n | 0) > 0) monde.joueursBoss.set(m.k | 0, Math.min(99, m.n | 0));
       return;
     }
 
@@ -940,6 +949,7 @@ function lancerJeu(nom, tete) {
         morts: [...monde.morts].map(([k, quand]) => [k, Math.round(quand)]),
         degats: [...monde.degats],
         tetesMortes: [...monde.tetesMortes].map(([c, quand]) => [c, Math.round(quand)]),
+        joueursBoss: [...monde.joueursBoss],
       });
     }
   });
@@ -1216,6 +1226,13 @@ function lancerJeu(nom, tete) {
     const T = tMonde(maintenant);
     const infos = infosBoss(T);
     const cam = infos.cam;
+    // Un boss arrive : on compte les joueurs encore en vie (ses vies = réglage x ce nombre).
+    // Chacun compte de son côté, puis le joueur de référence envoie son compte, qui fait foi.
+    if (infos.combat >= 0 && !monde.joueursBoss.has(infos.combat)) {
+      const vivants = [moi, ...memePartie()].filter(j => !j.spectateur && !j.elimine).length;
+      monde.joueursBoss.set(infos.combat, Math.max(1, vivants));
+      if (idReference() === moi.id) net.send({ t: "joueursBoss", id: moi.id, s: monde.graine, k: infos.combat, n: Math.max(1, vivants) });
+    }
     const boss = etatBoss(T, infos);
     // dragon tout juste tué : ses boules de feu déjà lancées continuent (elles blessent toujours)
     const menace = boss || restesDragon(T);
