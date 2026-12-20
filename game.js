@@ -387,8 +387,10 @@ function genererTroncon(i) {
   const RD = REG.drones || {};
   for (const [tireur, R, defauts] of [[false, RD.rouges || {}, [0, 1, 3]], [true, RD.violets || {}, [26, 0, 1]]]) {
     if (R.actifs === false) continue;
-    // premiers tronçons choisis à la main (reglages.js : drones.premiersTroncons) : nombre exact
-    const main = Array.isArray(RD.premiersTroncons) && i >= 0 ? RD.premiersTroncons[i] : undefined;
+    // premiers tronçons choisis à la main (reglages.js : drones.tronconMoins1, puis
+    // drones.premiersTroncons pour 0, 1, 2...) : nombre exact. Avant le tronçon -1 : jamais de drone.
+    if (i < -1) continue;
+    const main = i === -1 ? RD.tronconMoins1 || {} : Array.isArray(RD.premiersTroncons) ? RD.premiersTroncons[i] : undefined;
     let nd;
     if (main && typeof main === "object") nd = Math.round(regNombre(main[tireur ? "violets" : "rouges"], 0));
     else {

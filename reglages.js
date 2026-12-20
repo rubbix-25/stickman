@@ -38,6 +38,10 @@ window.REGLAGES = {
     actifs: true,        // false : aucun drone (ni rouge, ni violet)
     tirS: 1.5,           // un tir de drone violet toutes les X secondes
 
+    // Le tronçon -1 : la partie droite de l'écran de départ, déjà à l'écran
+    // quand la partie commence. Mettre des drones ici : il y en a dès le début.
+    tronconMoins1: { rouges: 0, violets: 0 },
+
     // Les premiers tronçons, réglés à la main : nombre exact de drones dans chacun
     // (tronçon 0, puis 1, 2, 3 ; on peut en ajouter ou en enlever). Ils passent avant
     // les réglages rouges / violets ci-dessous, qui servent pour tous les tronçons suivants.
