@@ -63,15 +63,13 @@ window.REGLAGES = {
     },
   },
 
-  // Cœurs et potions n'arrivent qu'après la mort du 1er boss (et pas avant apresS)
+  // Cœurs et potions n'arrivent qu'après la mort du 1er boss
   coeurs: {
-    apresS: 46,          // pas de cœur avant X secondes de jeu
-    chancePct: 18,       // ensuite, chance qu'un tronçon contienne un cœur
+    chancePct: 18,       // chance qu'un tronçon contienne un cœur
   },
 
   potions: {
-    apresS: 46,          // pas de potion avant X secondes de jeu
-    chancePct: 18,       // ensuite, chance qu'un tronçon contienne une potion
+    chancePct: 18,       // chance qu'un tronçon contienne une potion
   },
 
   trous: {

@@ -409,9 +409,9 @@ function genererTroncon(i) {
     }
   }
 
-  // Un cœur de temps en temps (à partir du 5e tronçon), posé sur une plateforme
+  // Un cœur de temps en temps (montré après la mort du 1er boss), posé sur une plateforme
   let coeur = null;
-  if (i >= tronconApres((REG.coeurs || {}).apresS, 46) && r() < regNombre((REG.coeurs || {}).chancePct, 18) / 100) {
+  if (i >= 0 && r() < regNombre((REG.coeurs || {}).chancePct, 18) / 100) {
     const p = plateformes.length ? plateformes[Math.floor(r() * plateformes.length)] : null;
     coeur = { id: "c" + i, x: p ? p.x + p.w / 2 : debut + TRONCON / 2, y: (p ? p.y : 0) + 28 };
   }
@@ -419,7 +419,7 @@ function genererTroncon(i) {
   // Une potion, aussi rare qu'un cœur, sur une autre plateforme (tirage à part)
   let potion = null;
   const rp = aleatoire(hachage(monde.graine, i, 11));
-  if (potionForcee() ? i >= 0 : i >= tronconApres((REG.potions || {}).apresS, 46) && rp() < regNombre((REG.potions || {}).chancePct, 18) / 100) {
+  if (potionForcee() ? i >= 0 : i >= 0 && rp() < regNombre((REG.potions || {}).chancePct, 18) / 100) {
     const libres = plateformes.filter(p => !coeur || p.x + p.w / 2 !== coeur.x);
     const p = libres.length ? libres[Math.floor(rp() * libres.length)] : null;
     potion = { id: "p" + i, x: p ? p.x + p.w / 2 : debut + TRONCON / 2 + 60, y: (p ? p.y : 0) + 28 };
@@ -484,7 +484,7 @@ function tirsDrone(d, T) {
 }
 
 // Les bonus (cœurs, potions) du tronçon i sont-ils là ? Oui s'il arrive à l'écran après la
-// mort du premier boss (sans boss du tout : dès que apresS le permet)
+// mort du premier boss (sans boss du tout : dès le début)
 function bonusDispo(i) {
   if (!(BOSS_ACTIFS || bossForce())) return true;
   const mort = monde.morts.get(0);
