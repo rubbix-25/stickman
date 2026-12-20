@@ -397,20 +397,23 @@ function genererTroncon(i) {
   // Drones : à partir du 2e tronçon (ou plus tard, voir reglages.js), entre min et max
   // par tronçon. Certains (violets) tirent vers la gauche.
   const drones = [];
-  const RD = REG.drones || {}, dMin = Math.round(regNombre(RD.min, 1)), dMax = Math.max(dMin, Math.round(regNombre(RD.max, 4)));
-  if (i >= Math.max(1, regNombre(RD.apresS, 0) > 0 ? tronconApres(RD.apresS, 0) : 1)) {
-    const de = r();
-    const nd = dMin + Math.min(dMax - dMin, Math.floor(de * (dMax - dMin + 1)));
+  // (reglages.js : drones.rouges et drones.violets, chacun avec apresS, min, max)
+  const RD = REG.drones || {};
+  for (const [tireur, R, defauts] of [[false, RD.rouges || {}, [0, 1, 3]], [true, RD.violets || {}, [26, 0, 1]]]) {
+    if (R.actifs === false) continue;
+    if (i < Math.max(1, regNombre(R.apresS, defauts[0]) > 0 ? tronconApres(R.apresS, defauts[0]) : 1)) continue;
+    const dMin = Math.round(regNombre(R.min, defauts[1])), dMax = Math.max(dMin, Math.round(regNombre(R.max, defauts[2])));
+    const nd = dMin + Math.min(dMax - dMin, Math.floor(r() * (dMax - dMin + 1)));
     for (let k = 0; k < nd; k++) {
       drones.push({
-        id: i + "-" + k,
+        id: i + "-" + drones.length,
         x: debut + 80 + r() * (TRONCON - 160),
         y: 160 + r() * 300,
         type: Math.floor(r() * 3),   // 0 : sur place, 1 : cercles, 2 : haut-bas
         amp: 50 + r() * 70,
         periode: 3 + r() * 4,
         phase: r() * Math.PI * 2,
-        tireur: i >= tronconApres(RD.violetsApresS, 26) && r() < regNombre(RD.violetsPct, 33) / 100,
+        tireur,
         cadence: CADENCE_DRONE_S,    // secondes entre deux tirs
         decalTir: r() * CADENCE_DRONE_S,
       });

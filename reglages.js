@@ -17,7 +17,8 @@ window.REGLAGES = {
                          // Exemples : "ABC", "AABBC", "CBA", "C" (que des dragons)
     premierS: 60,        // secondes avant l'arrivée du premier boss
     entreDeuxS: 60,      // secondes entre la mort d'un boss et l'arrivée du suivant
-    vies: { A: 50, B: 25, C: 15 },   // tirs pour battre chaque type de boss (dragon : pour chacune de ses 3 têtes)
+    vies: { A: 5, B: 1, C: 1 },   // tirs pour battre chaque type de boss (dragon : pour chacune de ses 3 têtes)
+    // vies: { A: 50, B: 25, C: 15 },   // tirs pour battre chaque type de boss (dragon : pour chacune de ses 3 têtes)
     accelerationPct: 20, // chaque boss attaque X % plus vite que le précédent du même type
     animation: 1,        // style des yeux et de la bouche : 0 = marionnette d'origine, 1 = marionnette
                          // soignée, 2 = élastique, 3 = cartoon, 4 = muppet, 5 = possédé
@@ -26,13 +27,23 @@ window.REGLAGES = {
   },
 
   drones: {
-    actifs: true,        // false : aucun drone
-    apresS: 0,           // pas de drone avant X secondes de jeu (0 : dès le début)
-    min: 2,              // nombre de drones par tronçon (20 s de jeu) : tiré au hasard
-    max: 4,              //   entre min et max
-    violetsApresS: 26,   // pas de drone violet (ceux qui tirent) avant X secondes de jeu
-    violetsPct: 33,      // ensuite, part des drones qui sont violets
+    actifs: true,        // false : aucun drone (ni rouge, ni violet)
     tirS: 1.5,           // un tir de drone violet toutes les X secondes
+
+    // Pour chaque type : nombre de drones par tronçon (20 s de jeu), tiré au hasard entre
+    // min et max, à partir de apresS secondes de jeu (0 : dès le début)
+    rouges: {
+      actifs: true,      // false : aucun drone rouge
+      apresS: 0,
+      min: 1,
+      max: 3,
+    },
+    violets: {           // ceux qui tirent
+      actifs: true,      // false : aucun drone violet
+      apresS: 25,
+      min: 0,
+      max: 1,
+    },
   },
 
   coeurs: {
@@ -54,8 +65,8 @@ window.REGLAGES = {
   },
 
   points: {
-    droneRouge: 1,       // points pour un drone rouge détruit
-    droneViolet: 1,      // points pour un drone violet (ceux qui tirent) détruit
+    droneRouge: 5,       // points pour un drone rouge détruit
+    droneViolet: 10,      // points pour un drone violet (ceux qui tirent) détruit
     toucherBoss: 1,      // points à chaque tir qui touche un boss
   },
 };
