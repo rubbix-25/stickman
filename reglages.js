@@ -87,7 +87,7 @@ window.REGLAGES = {
 
   joueurs: {
     vies: 3,             // vies (cœurs) au début de la partie, et maximum
-    gravite: 2200,       // plus grand = sauts et chutes plus rapides (avant : 1700). La hauteur
+    gravite: 2050,       // plus grand = sauts et chutes plus rapides (avant : 1700). La hauteur
                          // du saut ne change pas.
   },
 
