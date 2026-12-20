@@ -27,6 +27,7 @@
   <label>Zoom <select id="zoom"><option value="0.2">petit</option><option value="0.3" selected>moyen</option><option value="0.45">grand</option></select></label>
   <label>Tirage <input id="graine" type="number" value="1"></label>
   <button id="autre">Autre tirage</button>
+  <label title="Les drones des tronçons qui arrivent après la mort du 3e boss (réglages apres3Boss)"><input id="dur" type="checkbox"> Après le 3e boss</label>
   <span id="etat">Chargement du jeu…</span>
 </header>
 <main>
@@ -119,7 +120,7 @@
       if (po) { ctx.fillStyle = "#2563eb"; ctx.beginPath(); ctx.arc(X(po.x), Y(po.y), 5, 0, 7); ctx.fill(); ctx.fillRect(X(po.x) - 2, Y(po.y) - 10, 4, 6); }
     }
     // drones : trajet en pâle, puis le drone
-    for (const t of troncons) for (const d of t.drones) {
+    for (const t of troncons) for (const d of dr(t)) {
       const c = d.tireur ? "124, 58, 237" : "220, 38, 38";
       ctx.strokeStyle = `rgba(${c}, 0.25)`; ctx.lineWidth = 2;
       ctx.beginPath();
@@ -141,19 +142,21 @@
     // résumé
     const jeuT = troncons.filter(t => t.i >= -1);
     const n = (f) => jeuT.reduce((s, t) => s + f(t), 0);
-    const R = n(t => t.drones.filter(d => !d.tireur).length), V = n(t => t.drones.filter(d => d.tireur).length);
+    const R = n(t => dr(t).filter(d => !d.tireur).length), V = n(t => dr(t).filter(d => d.tireur).length);
     const min = duree / 60;
     let html = `<b>Sur ${duree} s (${jeuT.length} tronçons de ${TS} s)</b> : <span class="r">${R} drones rouges</span>, <span class="v">${V} violets</span>
       (≈ ${(R / min).toFixed(0)} rouges et ${(V / min).toFixed(0)} violets par minute) · ${n(t => t.coeurPossible ? 1 : 0)} cœur(s) et ${n(t => t.potionPossible ? 1 : 0)} potion(s) possibles (seulement après la mort du 1er boss) · ${n(t => t.trous.length)} trou(s)`;
     html += "<table><tr><th>tronçon</th>" + jeuT.map(t => `<th>${t.i}<br><small>${t.i < 0 ? "départ" : t.i * TS + " s"}</small></th>`).join("") + "</tr>";
-    html += "<tr><td class=r>rouges</td>" + jeuT.map(t => `<td>${t.drones.filter(d => !d.tireur).length || ""}</td>`).join("") + "</tr>";
-    html += "<tr><td class=v>violets</td>" + jeuT.map(t => `<td>${t.drones.filter(d => d.tireur).length || ""}</td>`).join("") + "</tr>";
+    html += "<tr><td class=r>rouges</td>" + jeuT.map(t => `<td>${dr(t).filter(d => !d.tireur).length || ""}</td>`).join("") + "</tr>";
+    html += "<tr><td class=v>violets</td>" + jeuT.map(t => `<td>${dr(t).filter(d => d.tireur).length || ""}</td>`).join("") + "</tr>";
     html += "<tr><td>bonus</td>" + jeuT.map(t => `<td>${t.coeurPossible ? "♥" : ""}${t.potionPossible ? "🧪" : ""}</td>`).join("") + "</tr></table>";
     document.getElementById("resume").innerHTML = html;
     etat.textContent = "À jour (" + new Date().toLocaleTimeString() + ")";
   }
 
-  for (const id of ["duree", "zoom", "graine"]) document.getElementById(id).addEventListener("input", dessiner);
+  for (const id of ["duree", "zoom", "graine", "dur"]) document.getElementById(id).addEventListener("input", dessiner);
+  // drones d'un tronçon : tirage normal, ou celui d'après le 3e boss si la case est cochée
+  function dr(t) { return document.getElementById("dur").checked && t.dronesDur ? t.dronesDur : t.dronesNormaux || t.drones; }
   document.getElementById("autre").onclick = () => { const g = document.getElementById("graine"); g.value = +g.value + 1; dessiner(); };
   chargerJeu();
 </script>

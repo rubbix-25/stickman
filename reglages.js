@@ -40,31 +40,35 @@ window.REGLAGES = {
 
     // Le tronçon -1 : la partie droite de l'écran de départ, déjà à l'écran
     // quand la partie commence. Mettre des drones ici : il y en a dès le début.
-    tronconMoins1: { rouges: 0, violets: 0 },
+    tronconMoins1: { rouges: 1, violets: 0 },
 
     // Les premiers tronçons, réglés à la main : nombre exact de drones dans chacun
     // (tronçon 0, puis 1, 2, 3 ; on peut en ajouter ou en enlever). Ils passent avant
     // les réglages rouges / violets ci-dessous, qui servent pour tous les tronçons suivants.
     premiersTroncons: [
       { rouges: 2, violets: 0 },   // tronçon 0 (de 0 à 15 s)
-      { rouges: 3, violets: 0 },   // tronçon 1 (de 15 à 30 s)
-      { rouges: 1, violets: 1 },   // tronçon 2 (de 30 à 45 s)
-      { rouges: 2, violets: 0 },   // tronçon 3 (de 45 à 60 s)
+      { rouges: 2, violets: 1 },   // tronçon 1 (de 15 à 30 s)
+      { rouges: 2, violets: 0 },   // tronçon 2 (de 30 à 45 s)
+      { rouges: 3, violets: 0 },   // tronçon 3 (de 45 à 60 s)
     ],
 
     // Pour les tronçons suivants, pour chaque type : nombre de drones par tronçon, tiré au
-    // hasard entre min et max, à partir de apresS secondes de jeu (0 : dès le tronçon 0)
+    // hasard entre min et max, à partir de apresS secondes de jeu (0 : dès le tronçon 0).
+    // apres3Boss : autres min et max pour les tronçons qui arrivent après la mort du 3e boss
+    // (une fois les trois types de boss découverts). Sans apres3Boss : mêmes min et max.
     rouges: {
       actifs: true,      // false : aucun drone rouge
       apresS: 0,
       min: 1,
       max: 4,
+      apres3Boss: { min: 2, max: 5 },
     },
     violets: {           // ceux qui tirent
       actifs: true,      // false : aucun drone violet
       apresS: 24,
       min: 0,
-      max: 2,
+      max: 1,
+      apres3Boss: { min: 1, max: 2 },
     },
   },
 

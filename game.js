@@ -385,8 +385,24 @@ function genererTroncon(i) {
   // Drones : à partir du tronçon voulu (apresS, voir reglages.js), entre min et max
   // par tronçon. Certains (violets) tirent vers la gauche.
   const drones = [];
+  // Deuxième tirage, à part, pour « après le 3e boss » (reglages.js : apres3Boss, avec
+  // d'autres min et max) : null s'il n'y a pas de tel réglage, ou pour les tronçons réglés à la main
+  let dronesDur = null;
   // (reglages.js : drones.rouges et drones.violets, chacun avec apresS, min, max)
   const RD = REG.drones || {};
+  const rd = aleatoire(hachage(monde.graine, i, 13));
+  const nouveauDrone = (liste, n, tireur, r) => liste.push({
+    id: i + "-" + n,
+    x: debut + 80 + r() * (TRONCON - 160),
+    y: 160 + r() * 300,
+    type: Math.floor(r() * 3),   // 0 : sur place, 1 : cercles, 2 : haut-bas
+    amp: 50 + r() * 70,
+    periode: 3 + r() * 4,
+    phase: r() * Math.PI * 2,
+    tireur,
+    cadence: CADENCE_DRONE_S,    // secondes entre deux tirs
+    decalTir: r() * CADENCE_DRONE_S,
+  });
   for (const [tireur, R, defauts] of [[false, RD.rouges || {}, [0, 1, 3]], [true, RD.violets || {}, [26, 0, 1]]]) {
     if (R.actifs === false) continue;
     // premiers tronçons choisis à la main (reglages.js : drones.tronconMoins1, puis
@@ -399,21 +415,16 @@ function genererTroncon(i) {
       if (i < tronconApres(R.apresS, defauts[0])) continue;
       const dMin = Math.round(regNombre(R.min, defauts[1])), dMax = Math.max(dMin, Math.round(regNombre(R.max, defauts[2])));
       nd = dMin + Math.min(dMax - dMin, Math.floor(r() * (dMax - dMin + 1)));
+      // après le 3e boss : autres min et max (sinon, les mêmes)
+      const D = R.apres3Boss && typeof R.apres3Boss === "object" ? R.apres3Boss : null;
+      if (D || dronesDur) {
+        if (!dronesDur) dronesDur = drones.slice();   // (l'autre type, déjà tiré, sans réglage dur : inchangé)
+        const hMin = Math.round(regNombre(D ? D.min : R.min, dMin)), hMax = Math.max(hMin, Math.round(regNombre(D ? D.max : R.max, dMax)));
+        const nh = hMin + Math.min(hMax - hMin, Math.floor(rd() * (hMax - hMin + 1)));
+        for (let k = 0; k < nh; k++) nouveauDrone(dronesDur, "d" + dronesDur.length, tireur, rd);
+      }
     }
-    for (let k = 0; k < nd; k++) {
-      drones.push({
-        id: i + "-" + drones.length,
-        x: debut + 80 + r() * (TRONCON - 160),
-        y: 160 + r() * 300,
-        type: Math.floor(r() * 3),   // 0 : sur place, 1 : cercles, 2 : haut-bas
-        amp: 50 + r() * 70,
-        periode: 3 + r() * 4,
-        phase: r() * Math.PI * 2,
-        tireur,
-        cadence: CADENCE_DRONE_S,    // secondes entre deux tirs
-        decalTir: r() * CADENCE_DRONE_S,
-      });
-    }
+    for (let k = 0; k < nd; k++) nouveauDrone(drones, drones.length, tireur, r);
   }
 
   // Un cœur de temps en temps (montré après la mort du 1er boss), posé sur une plateforme
@@ -443,7 +454,9 @@ function genererTroncon(i) {
   // (on ne le sait qu'en cours de partie : ils sont tirés d'avance, puis montrés ou non)
   const forcee = potionForcee();
   return {
-    plateformes, drones: DRONES_ACTIFS ? drones : [], trous,
+    plateformes, trous, dronesNormaux: drones, dronesDur,
+    // après la mort du 3e boss, les tronçons qui arrivent prennent le tirage « dur »
+    get drones() { return !DRONES_ACTIFS ? [] : dronesDur && apres3Boss(i) ? dronesDur : drones; },
     coeurPossible: coeur, potionPossible: potion,
     get coeur() { return bonusDispo(i) ? coeur : null; },
     get potion() { return forcee || bonusDispo(i) ? potion : null; },
@@ -488,6 +501,12 @@ function tirsDrone(d, T) {
     balles.push({ cle: d.id + ":" + k, x: p.x - 22 - VITESSE_BALLE_DRONE * age, y: p.y });
   }
   return balles;
+}
+
+// Le tronçon i arrive-t-il à l'écran après la mort du 3e boss ? (drones plus nombreux)
+function apres3Boss(i) {
+  const mort = monde.morts.get(2);
+  return mort !== undefined && i * TRONCON_S * 1000 >= mort;
 }
 
 // Les bonus (cœurs, potions) du tronçon i sont-ils là ? Oui s'il arrive à l'écran après la
