@@ -37,8 +37,17 @@ window.REGLAGES = {
     actifs: true,        // false : aucun drone (ni rouge, ni violet)
     tirS: 1.5,           // un tir de drone violet toutes les X secondes
 
-    // Pour chaque type : nombre de drones par tronçon, tiré au hasard entre
-    // min et max, à partir de apresS secondes de jeu (0 : dès le tronçon 0)
+    // Les premiers tronçons, réglés à la main : nombre exact de drones dans chacun
+    // (tronçon 0, puis 1, puis 2 ; on peut en ajouter ou en enlever). Ils passent avant
+    // les réglages rouges / violets ci-dessous, qui servent pour tous les tronçons suivants.
+    premiersTroncons: [
+      { rouges: 1, violets: 0 },   // tronçon 0 (de 0 à 20 s)
+      { rouges: 2, violets: 0 },   // tronçon 1 (de 20 à 40 s)
+      { rouges: 2, violets: 1 },   // tronçon 2 (de 40 à 60 s)
+    ],
+
+    // Pour les tronçons suivants, pour chaque type : nombre de drones par tronçon, tiré au
+    // hasard entre min et max, à partir de apresS secondes de jeu (0 : dès le tronçon 0)
     rouges: {
       actifs: true,      // false : aucun drone rouge
       apresS: 0,

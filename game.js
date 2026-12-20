@@ -384,9 +384,15 @@ function genererTroncon(i) {
   const RD = REG.drones || {};
   for (const [tireur, R, defauts] of [[false, RD.rouges || {}, [0, 1, 3]], [true, RD.violets || {}, [26, 0, 1]]]) {
     if (R.actifs === false) continue;
-    if (i < tronconApres(R.apresS, defauts[0])) continue;
-    const dMin = Math.round(regNombre(R.min, defauts[1])), dMax = Math.max(dMin, Math.round(regNombre(R.max, defauts[2])));
-    const nd = dMin + Math.min(dMax - dMin, Math.floor(r() * (dMax - dMin + 1)));
+    // premiers tronçons choisis à la main (reglages.js : drones.premiersTroncons) : nombre exact
+    const main = Array.isArray(RD.premiersTroncons) && i >= 0 ? RD.premiersTroncons[i] : undefined;
+    let nd;
+    if (main && typeof main === "object") nd = Math.round(regNombre(main[tireur ? "violets" : "rouges"], 0));
+    else {
+      if (i < tronconApres(R.apresS, defauts[0])) continue;
+      const dMin = Math.round(regNombre(R.min, defauts[1])), dMax = Math.max(dMin, Math.round(regNombre(R.max, defauts[2])));
+      nd = dMin + Math.min(dMax - dMin, Math.floor(r() * (dMax - dMin + 1)));
+    }
     for (let k = 0; k < nd; k++) {
       drones.push({
         id: i + "-" + drones.length,
