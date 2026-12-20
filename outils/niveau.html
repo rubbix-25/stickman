@@ -79,7 +79,7 @@
     monde.phase = "jeu"; monde.graine = (+document.getElementById("graine").value || 1) * 7919;
     const premier = ev("numeroTroncon(0)"), dernier = ev(`numeroTroncon(${xFin})`);
     const troncons = [];
-    try { for (let i = premier; i <= dernier; i++) troncons.push({ i, ...J.genererTroncon(i) }); }
+    try { for (let i = premier; i <= dernier; i++) troncons.push(Object.assign(J.genererTroncon(i), { i })); }
     finally { Object.assign(monde, avant); }
 
     ctx.clearRect(0, 0, toile.width, toile.height);
@@ -113,8 +113,10 @@
     for (const t of troncons) for (const p of t.plateformes) { ctx.beginPath(); ctx.moveTo(X(p.x), Y(p.y)); ctx.lineTo(X(p.x + p.w), Y(p.y)); ctx.stroke(); }
     // cœurs et potions
     for (const t of troncons) {
-      if (t.coeur) { ctx.fillStyle = "#e11d48"; ctx.font = Math.round(20 * z / 0.3) + "px system-ui"; ctx.fillText("♥", X(t.coeur.x) - 6, Y(t.coeur.y) + 6); }
-      if (t.potion) { ctx.fillStyle = "#2563eb"; ctx.beginPath(); ctx.arc(X(t.potion.x), Y(t.potion.y), 5, 0, 7); ctx.fill(); ctx.fillRect(X(t.potion.x) - 2, Y(t.potion.y) - 10, 4, 6); }
+      // (en partie, ils n'apparaissent qu'après la mort du 1er boss : ici, tous ceux possibles)
+      const c = t.coeurPossible, po = t.potionPossible;
+      if (c) { ctx.fillStyle = "#e11d48"; ctx.font = Math.round(20 * z / 0.3) + "px system-ui"; ctx.fillText("♥", X(c.x) - 6, Y(c.y) + 6); }
+      if (po) { ctx.fillStyle = "#2563eb"; ctx.beginPath(); ctx.arc(X(po.x), Y(po.y), 5, 0, 7); ctx.fill(); ctx.fillRect(X(po.x) - 2, Y(po.y) - 10, 4, 6); }
     }
     // drones : trajet en pâle, puis le drone
     for (const t of troncons) for (const d of t.drones) {
@@ -142,11 +144,11 @@
     const R = n(t => t.drones.filter(d => !d.tireur).length), V = n(t => t.drones.filter(d => d.tireur).length);
     const min = duree / 60;
     let html = `<b>Sur ${duree} s (${jeuT.length} tronçons de ${TS} s)</b> : <span class="r">${R} drones rouges</span>, <span class="v">${V} violets</span>
-      (≈ ${(R / min).toFixed(0)} rouges et ${(V / min).toFixed(0)} violets par minute) · ${n(t => t.coeur ? 1 : 0)} cœur(s) · ${n(t => t.potion ? 1 : 0)} potion(s) · ${n(t => t.trous.length)} trou(s)`;
+      (≈ ${(R / min).toFixed(0)} rouges et ${(V / min).toFixed(0)} violets par minute) · ${n(t => t.coeurPossible ? 1 : 0)} cœur(s) et ${n(t => t.potionPossible ? 1 : 0)} potion(s) possibles (seulement après la mort du 1er boss) · ${n(t => t.trous.length)} trou(s)`;
     html += "<table><tr><th>tronçon</th>" + jeuT.map(t => `<th>${t.i}<br><small>${t.i * TS} s</small></th>`).join("") + "</tr>";
     html += "<tr><td class=r>rouges</td>" + jeuT.map(t => `<td>${t.drones.filter(d => !d.tireur).length || ""}</td>`).join("") + "</tr>";
     html += "<tr><td class=v>violets</td>" + jeuT.map(t => `<td>${t.drones.filter(d => d.tireur).length || ""}</td>`).join("") + "</tr>";
-    html += "<tr><td>bonus</td>" + jeuT.map(t => `<td>${t.coeur ? "♥" : ""}${t.potion ? "🧪" : ""}</td>`).join("") + "</tr></table>";
+    html += "<tr><td>bonus</td>" + jeuT.map(t => `<td>${t.coeurPossible ? "♥" : ""}${t.potionPossible ? "🧪" : ""}</td>`).join("") + "</tr></table>";
     document.getElementById("resume").innerHTML = html;
     etat.textContent = "À jour (" + new Date().toLocaleTimeString() + ")";
   }

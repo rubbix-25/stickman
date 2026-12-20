@@ -42,9 +42,9 @@ window.REGLAGES = {
     // les réglages rouges / violets ci-dessous, qui servent pour tous les tronçons suivants.
     premiersTroncons: [
       { rouges: 2, violets: 0 },   // tronçon 0 (de 0 à 15 s)
-      { rouges: 2, violets: 1 },   // tronçon 1 (de 15 à 30 s)
-      { rouges: 2, violets: 1 },   // tronçon 2 (de 30 à 45 s)
-      { rouges: 2, violets: 1 },   // tronçon 3 (de 45 à 60 s)
+      { rouges: 3, violets: 0 },   // tronçon 1 (de 15 à 30 s)
+      { rouges: 1, violets: 1 },   // tronçon 2 (de 30 à 45 s)
+      { rouges: 2, violets: 0 },   // tronçon 3 (de 45 à 60 s)
     ],
 
     // Pour les tronçons suivants, pour chaque type : nombre de drones par tronçon, tiré au
@@ -63,6 +63,7 @@ window.REGLAGES = {
     },
   },
 
+  // Cœurs et potions n'arrivent qu'après la mort du 1er boss (et pas avant apresS)
   coeurs: {
     apresS: 46,          // pas de cœur avant X secondes de jeu
     chancePct: 18,       // ensuite, chance qu'un tronçon contienne un cœur

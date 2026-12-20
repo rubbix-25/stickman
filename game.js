@@ -432,7 +432,15 @@ function genererTroncon(i) {
     const w = 70 + r() * 50;
     trous.push({ x: debut + 60 + r() * (TRONCON - w - 120), w });
   }
-  return { plateformes, drones: DRONES_ACTIFS ? drones : [], coeur, potion, trous };
+  // Cœurs et potions : seulement dans les tronçons qui arrivent après la mort du 1er boss
+  // (on ne le sait qu'en cours de partie : ils sont tirés d'avance, puis montrés ou non)
+  const forcee = potionForcee();
+  return {
+    plateformes, drones: DRONES_ACTIFS ? drones : [], trous,
+    coeurPossible: coeur, potionPossible: potion,
+    get coeur() { return bonusDispo(i) ? coeur : null; },
+    get potion() { return forcee || bonusDispo(i) ? potion : null; },
+  };
 }
 
 // Le sol est-il troué sous cette position ?
@@ -473,6 +481,14 @@ function tirsDrone(d, T) {
     balles.push({ cle: d.id + ":" + k, x: p.x - 22 - VITESSE_BALLE_DRONE * age, y: p.y });
   }
   return balles;
+}
+
+// Les bonus (cœurs, potions) du tronçon i sont-ils là ? Oui s'il arrive à l'écran après la
+// mort du premier boss (sans boss du tout : dès que apresS le permet)
+function bonusDispo(i) {
+  if (!(BOSS_ACTIFS || bossForce())) return true;
+  const mort = monde.morts.get(0);
+  return mort !== undefined && i * TRONCON_S * 1000 >= mort;
 }
 
 // Tronçons qui touchent la zone [x0, x1]
