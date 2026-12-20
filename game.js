@@ -73,6 +73,7 @@ const COULEUR_DRONE = "#dc2626";
 const COULEUR_DRONE_TIREUR = "#7c3aed";
 const CHUTE_MORTELLE = -(50 + 110);    // éliminé une fois sorti par le bas de l'écran
 const LARGEUR_VISAGE = 1.9;            // largeur d'un visage (photo), en rayons de tête
+const ZONE_TETE_RX = 0.9, ZONE_TETE_RY = 1.0;   // ovale de la tête qui prend les coups (en rayons), le même pour tous
 
 const DUREE_CLASSEMENT_MS = 10000;     // classement affiché avant le retour en salle d'attente
 const COMPTE_A_REBOURS_MS = 3000;      // tout le monde prêt -> la partie démarre 3 s après (Échap annule)
@@ -175,30 +176,6 @@ function imageTete(fichier) {
   return img.complete && img.naturalWidth ? img : null;
 }
 
-// Contour grossier d'une tête : des bandes horizontales { haut, bas, gauche, droite } (de
-// 0 à 1 dans l'image) qui suivent la partie visible de la photo, cheveux et chapeau compris.
-const BANDES_TETE = 12;
-let silhouette = null;          // celle de ma tête (null : pas de photo, on prend un rond)
-async function chargerSilhouette(fichier) {
-  silhouette = null;
-  const infos = tetesDispo.get(fichier);
-  if (!infos) return;
-  try {
-    const r = await fetch(BASE_TETES + encodeURIComponent(fichier) + "?v=" + encodeURIComponent(infos.v));
-    if (!r.ok) return;
-    const img = await createImageBitmap(await r.blob()), n = BANDES_TETE * 6;
-    const c = document.createElement("canvas"); c.width = c.height = n;
-    const x = c.getContext("2d"); x.drawImage(img, 0, 0, n, n);
-    const px = x.getImageData(0, 0, n, n).data, bandes = [];
-    for (let b = 0; b < BANDES_TETE; b++) {
-      const y = b * 6 + 3;      // la ligne du milieu de la bande
-      let g = -1, d = -1;
-      for (let i = 0; i < n; i++) if (px[(y * n + i) * 4 + 3] > 128) { if (g < 0) g = i; d = i + 1; }
-      if (g >= 0) bandes.push({ haut: b / BANDES_TETE, bas: (b + 1) / BANDES_TETE, gauche: g / n, droite: d / n });
-    }
-    if (bandes.length) silhouette = bandes;
-  } catch (e) {}
-}
 // Même contour pour les photos des boss (pour que tout le visage reçoive les tirs, front et
 // cheveux compris) : calculé une fois par photo, en arrière-plan ; null tant qu'il n'est pas prêt.
 const silhouettes = new Map();
@@ -260,7 +237,8 @@ async function chargerTetes() {
       return visage;
     });
   } catch (e) { return; }
-  if (!tetesDispo.has(maTete)) maTete = "";
+  // plus de tête « classique » : sans choix valable, on prend la première photo
+  if (!tetesDispo.has(maTete)) maTete = tetesDispo.keys().next().value || "";
   afficherChoixTetes();
 }
 
@@ -287,9 +265,6 @@ function afficherChoixTetes() {
     });
     grille.appendChild(b);
   };
-  const rond = document.createElement("span");
-  rond.className = "classique";
-  ajouter("", "Classique", rond);
   for (const [fichier, infos] of tetesDispo) {
     const img = document.createElement("img");
     img.alt = "";
@@ -664,7 +639,6 @@ function lancerJeu(nom, tete) {
   let sorts = [];                    // ondes bleues des fantômes : { cle, x, y, quand, recu }
   let violettes = [];                // ondes violettes récentes (plateformes effacées)
   prechargerBoss();
-  chargerSilhouette(tete);
 
   function reinitialiserMoi(spectateur) {
     const cam = cameraA(tMonde());
@@ -1082,8 +1056,10 @@ function lancerJeu(nom, tete) {
     return null;
   }
 
-  // Les zones où je peux être blessé, en rectangles { x0, x1, y0, y1 } : le corps, et des
-  // bandes qui suivent le contour de la tête telle qu'elle est dessinée.
+  // Les zones où je peux être blessé, en rectangles { x0, x1, y0, y1 } : le corps, et la tête.
+  // La tête : le même ovale pour tout le monde (pas d'avantage à avoir une petite tête), centré
+  // sur le visage et toujours dedans (les visages font tous au moins 1,9 × 2,06 rayons ; les
+  // cheveux qui dépassent ne comptent pas). Des bandes inscrites dans l'ovale, jamais au-delà.
   function zoneCorps() {
     return { x0: moi.x - 12, x1: moi.x + 12, y0: moi.y, y1: moi.y + (moi.baisse ? HAUTEUR_ACCROUPI : HAUTEUR_DEBOUT) };
   }
@@ -1091,15 +1067,11 @@ function lancerJeu(nom, tete) {
     const d = moi.dir < 0 ? -1 : 1, R = RAYON_TETE;
     const tx = moi.baisse ? moi.x + d * (6 + R) : moi.x, ty = moi.y + (moi.baisse ? R + 2 : 64 + R);
     const zones = [zoneCorps()];
-    if (silhouette) {
-      const { taille, cx, cy } = cadrageTete(moi.tete), S = taille * R;
-      for (const b of silhouette) {
-        const a = tx + d * (b.gauche - cx) * S, c = tx + d * (b.droite - cx) * S;
-        zones.push({ x0: Math.min(a, c), x1: Math.max(a, c), y0: ty + (cy - b.bas) * S, y1: ty + (cy - b.haut) * S });
-      }
-    } else for (let k = -3; k < 3; k++) {   // tête classique : un rond
-      const l = Math.sqrt(1 - ((k + 0.5) / 3) ** 2) * R;
-      zones.push({ x0: tx - l, x1: tx + l, y0: ty + k / 3 * R, y1: ty + (k + 1) / 3 * R });
+    const rx = ZONE_TETE_RX * R, ry = ZONE_TETE_RY * R, N = 8;
+    for (let k = -N / 2; k < N / 2; k++) {
+      const y0 = k / (N / 2) * ry, y1 = (k + 1) / (N / 2) * ry, loin = Math.max(Math.abs(y0), Math.abs(y1));
+      const l = rx * Math.sqrt(Math.max(0, 1 - (loin / ry) ** 2));
+      if (l > 0) zones.push({ x0: tx - l, x1: tx + l, y0: ty + y0, y1: ty + y1 });
     }
     return zones;
   }
