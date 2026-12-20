@@ -36,6 +36,8 @@ const VITESSE_ACCROUPI = 120;   // plus lent quand on est accroupi
 const IMPULSION_SAUT = 900;     // saut (hauteur max ≈ 900² / (2 × 1700) ≈ 238 ;
                                 // les plateformes sont espacées de 90 en hauteur)
 const GRAVITE = 1700;
+const SAUT_LACHE = 3;           // touche de saut lâchée pendant la montée : gravité x3 (petit saut ;
+                                // un appui très bref monte d'environ 80, un appui long de 238)
 const HAUTEUR_DEBOUT = 80;      // taille du corps pour les collisions (la tête est à part)
 const HAUTEUR_ACCROUPI = 28;
 
@@ -534,7 +536,13 @@ function predire(s, t) {
   const dt = Math.max(0, Math.min(t - s.h, PREDICTION_MAX_MS)) / 1000;
   const x = s.x + s.vx * dt;
   if (s.fan) return { x, y: s.y + s.vy * dt };   // un fantôme vole tout droit
-  let y = s.sol ? s.y : s.y + s.vy * dt - GRAVITE / 2 * dt * dt;
+  let y;
+  if (s.sol) y = s.y;
+  else if (s.fr && s.vy > 0) {
+    // saut lâché : il freine plus fort jusqu'en haut, puis retombe normalement
+    const g1 = GRAVITE * SAUT_LACHE, t1 = Math.min(dt, s.vy / g1), t2 = dt - t1;
+    y = s.y + s.vy * t1 - g1 / 2 * t1 * t1 + (s.vy - g1 * t1) * t2 - GRAVITE / 2 * t2 * t2;
+  } else y = s.y + s.vy * dt - GRAVITE / 2 * dt * dt;
   if (y < 0 && s.y >= 0 && !trouA(x)) y = 0;   // le sol arrête, sauf au-dessus d'un trou
   return { x, y };
 }
@@ -792,6 +800,7 @@ function lancerJeu(nom, tete) {
       vx: Math.round(p.vx), vy: Math.round(p.vy),
       fan: !!moi.fan, ch: !!(moi.fan && moi.fan.charge), rev: maintenant < moi.inverseJusqua,
       dir: moi.dir, marche: moi.marche, baisse: moi.baisse, sol: moi.sol,
+      fr: moi.vy > 0 && !moi.saute && !moi.sol,   // saut lâché pendant la montée (voir predire)
       vies: moi.vies, score: moi.score, elim: moi.elimine,
       inv: maintenant < moi.invincibleJusqua, pot: moi.potions,
       pret: moi.pret, spect: moi.spectateur,
@@ -953,7 +962,7 @@ function lancerJeu(nom, tete) {
     if (!dernier || m.h > dernier.h) {
       j.historique.push({
         h: m.h, x: m.x, y: m.y || 0, vx: m.vx || 0, vy: m.vy || 0, sol: !!m.sol, fan: !!m.fan,
-        dir: m.dir, marche: m.marche, baisse: !!m.baisse,
+        dir: m.dir, marche: m.marche, baisse: !!m.baisse, fr: !!m.fr,
       });
       while (j.historique.length > 2 && j.historique[1].h < m.h - 1000) j.historique.shift();
     }
@@ -1280,12 +1289,16 @@ function lancerJeu(nom, tete) {
       // l'air (pendant un saut, ou en tombant d'une plateforme en restant baissé)
       moi.baisse = bas;
       // Sauter : seulement si on a les pieds posés et qu'on est debout
-      if (haut && moi.sol && !moi.baisse) { moi.vy = IMPULSION_SAUT; moi.sol = false; }
+      if (haut && moi.sol && !moi.baisse) { moi.vy = IMPULSION_SAUT; moi.sol = false; moi.saute = true; }
+      // Saut plus ou moins haut : tant qu'on garde la touche, on monte normalement ; si on
+      // la lâche pendant la montée, on freine plus fort (et on ne peut plus remonter)
+      if (!haut || moi.vy <= 0) moi.saute = false;
+      const freine = moi.vy > 0 && !moi.saute && !moi.sol;
 
       // Gravité et atterrissage (sol ou plateforme, seulement en descendant :
       // en montant, on traverse les plateformes par le dessous)
       const yAvant = moi.y;
-      moi.vy -= GRAVITE * dt;
+      moi.vy -= GRAVITE * (freine ? SAUT_LACHE : 1) * dt;
       moi.y += moi.vy * dt;
       moi.sol = false;
       // Sous le niveau du sol, on continue de tomber seulement si le sol est troué ici
@@ -1389,7 +1402,7 @@ function lancerJeu(nom, tete) {
     moi.h = maintenant;
 
     // Départ, arrêt, saut, atterrissage, vie perdue... : on prévient tout de suite
-    const intention = [moi.vx, moi.dir, moi.baisse, moi.sol, moi.vies, moi.elimine, moi.score, moi.pret, moi.potions,
+    const intention = [moi.vx, moi.dir, moi.baisse, moi.sol, moi.saute, moi.vies, moi.elimine, moi.score, moi.pret, moi.potions,
       maintenant < moi.inverseJusqua, moi.fan && [moi.fan.vx, moi.fan.vy, !!moi.fan.charge], moi.stats.tombeA !== null, moi.spectateur].join("|");
     if (intention !== derniereIntention) {
       derniereIntention = intention;
