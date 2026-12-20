@@ -85,6 +85,10 @@ window.REGLAGES = {
     chancePct: 45,       // chance qu'un tronçon ait un trou dans le sol
   },
 
+  musique: {
+    volume: 0.5,         // musique de fond (audio/musique.mp3) : 0 = coupée, 1 = plein volume
+  },
+
   joueurs: {
     vies: 3,             // vies (cœurs) au début de la partie, et maximum
     gravite: 2050,       // plus grand = sauts et chutes plus rapides (avant : 1700). La hauteur

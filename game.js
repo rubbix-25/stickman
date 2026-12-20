@@ -587,6 +587,33 @@ function interpoler(j, maintenant) {
 
 // ---------- Son ----------
 let audio = null;
+
+// Musique de fond : en boucle pendant la partie, doucement, sous les bruitages et les voix
+// (tout se mélange : rien ne coupe la musique). Volume dans reglages.js : musique.volume.
+const MUSIQUE_VOLUME = regNombre((REG.musique || {}).volume, 0.5, 0);
+let musiqueTampon = null, musiqueEnCours = null;
+function chargerMusique() {
+  if (!audio || musiqueTampon || MUSIQUE_VOLUME <= 0) return;
+  musiqueTampon = "chargement";
+  fetch("audio/musique.mp3").then(r => r.arrayBuffer())
+    .then(d => new Promise((ok, ko) => audio.decodeAudioData(d, ok, ko)))
+    .then(b => { musiqueTampon = b; }, () => { musiqueTampon = null; });
+}
+function majMusique(enJeu) {
+  if (!audio || !(musiqueTampon instanceof AudioBuffer)) return;
+  const t = audio.currentTime;
+  if (enJeu && !musiqueEnCours) {
+    const src = audio.createBufferSource(), g = audio.createGain();
+    src.buffer = musiqueTampon; src.loop = true;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(MUSIQUE_VOLUME, t + 1.5);  // arrivée en douceur
+    src.connect(g).connect(audio.destination); src.start(t);
+    musiqueEnCours = { src, g };
+  } else if (!enJeu && musiqueEnCours) {
+    const { src, g } = musiqueEnCours; musiqueEnCours = null;           // fin de partie : fondu
+    g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2); src.stop(t + 2.1);
+  }
+}
 function sonTir(volume) {
   if (!audio) return;
   const t = audio.currentTime;
@@ -682,6 +709,7 @@ function lancerJeu(nom, tete) {
   document.getElementById("lobby").hidden = true;
   document.getElementById("jeu").hidden = false;
   try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audio = null; }
+  chargerMusique();
 
   const canvas = document.getElementById("canvas");
   const ctx = canvas.getContext("2d");
@@ -1522,6 +1550,7 @@ function lancerJeu(nom, tete) {
     dessiner(maintenant, T, cam, menace);
     majBarreBoss(infos);
     majBoutonsTactiles(maintenant);
+    majMusique(monde.phase === "jeu");
     requestAnimationFrame(boucle);
   }
 
