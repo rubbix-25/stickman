@@ -23,9 +23,8 @@ window.REGLAGES = {
                          // B : tête qui surgit dans un coin, C : dragon à 3 têtes.
                          // Exemples : "ABC", "AABBC", "CBA", "C" (que des dragons)
     premierS: 60,        // secondes avant l'arrivée du premier boss
-    entreDeuxS: 60,      // secondes entre la mort d'un boss et l'arrivée du suivant
-    vies: { A: 5, B: 1, C: 1 },   // tirs pour battre chaque type de boss (dragon : pour chacune de ses 3 têtes)
-    // vies: { A: 50, B: 25, C: 15 },   // tirs pour battre chaque type de boss (dragon : pour chacune de ses 3 têtes)
+    entreDeuxS: 50,      // secondes entre la mort d'un boss et l'arrivée du suivant
+    vies: { A: 50, B: 25, C: 15 },   // tirs pour battre chaque type de boss (dragon : pour chacune de ses 3 têtes)
     accelerationPct: 20, // chaque boss attaque X % plus vite que le précédent du même type
     animation: 1,        // style des yeux et de la bouche : 0 = marionnette d'origine, 1 = marionnette
                          // soignée, 2 = élastique, 3 = cartoon, 4 = muppet, 5 = possédé
@@ -53,13 +52,13 @@ window.REGLAGES = {
       actifs: true,      // false : aucun drone rouge
       apresS: 0,
       min: 1,
-      max: 3,
+      max: 4,
     },
     violets: {           // ceux qui tirent
       actifs: true,      // false : aucun drone violet
       apresS: 24,
       min: 0,
-      max: 1,
+      max: 2,
     },
   },
 
@@ -73,7 +72,7 @@ window.REGLAGES = {
   },
 
   trous: {
-    chancePct: 35,       // chance qu'un tronçon ait un trou dans le sol
+    chancePct: 45,       // chance qu'un tronçon ait un trou dans le sol
   },
 
   joueurs: {
