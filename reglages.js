@@ -36,7 +36,7 @@ window.REGLAGES = {
 
   drones: {
     actifs: true,        // false : aucun drone (ni rouge, ni violet)
-    tirS: 1.2,           // un tir de drone violet toutes les X secondes
+    tirS: 1.5,           // un tir de drone violet toutes les X secondes
 
     // Le tronçon -1 : la partie droite de l'écran de départ, déjà à l'écran
     // quand la partie commence. Mettre des drones ici : il y en a dès le début.
@@ -86,7 +86,7 @@ window.REGLAGES = {
   },
 
   musique: {
-    volume: 0.4,         // musique de fond (audio/musique.mp3) : 0 = coupée, 1 = plein volume
+    volume: 0.35,         // musique de fond (audio/musique.mp3) : 0 = coupée, 1 = plein volume
   },
 
   joueurs: {
