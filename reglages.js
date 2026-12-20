@@ -15,9 +15,9 @@ window.REGLAGES = {
     ordre: "ABC",        // ordre des types, répété en boucle. A : tête géante à lasers,
                          // B : tête qui surgit dans un coin, C : dragon à 3 têtes.
                          // Exemples : "ABC", "AABBC", "CBA", "C" (que des dragons)
-    premierS: 2,        // secondes avant l'arrivée du premier boss
-    entreDeuxS: 2,      // secondes entre la mort d'un boss et l'arrivée du suivant
-    vies: { A: 5, B: 5, C: 5 },   // tirs pour battre chaque type de boss (dragon : pour chacune de ses 3 têtes)
+    premierS: 60,        // secondes avant l'arrivée du premier boss
+    entreDeuxS: 60,      // secondes entre la mort d'un boss et l'arrivée du suivant
+    vies: { A: 50, B: 25, C: 15 },   // tirs pour battre chaque type de boss (dragon : pour chacune de ses 3 têtes)
     accelerationPct: 20, // chaque boss attaque X % plus vite que le précédent du même type
     animation: 1,        // style des yeux et de la bouche : 0 = marionnette d'origine, 1 = marionnette
                          // soignée, 2 = élastique, 3 = cartoon, 4 = muppet, 5 = possédé
@@ -28,7 +28,7 @@ window.REGLAGES = {
   drones: {
     actifs: true,        // false : aucun drone
     apresS: 0,           // pas de drone avant X secondes de jeu (0 : dès le début)
-    min: 1,              // nombre de drones par tronçon (20 s de jeu) : tiré au hasard
+    min: 2,              // nombre de drones par tronçon (20 s de jeu) : tiré au hasard
     max: 4,              //   entre min et max
     violetsApresS: 26,   // pas de drone violet (ceux qui tirent) avant X secondes de jeu
     violetsPct: 33,      // ensuite, part des drones qui sont violets
@@ -51,5 +51,11 @@ window.REGLAGES = {
 
   joueurs: {
     vies: 3,             // vies (cœurs) au début de la partie, et maximum
+  },
+
+  points: {
+    droneRouge: 1,       // points pour un drone rouge détruit
+    droneViolet: 1,      // points pour un drone violet (ceux qui tirent) détruit
+    toucherBoss: 1,      // points à chaque tir qui touche un boss
   },
 };

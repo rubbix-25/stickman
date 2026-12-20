@@ -36,6 +36,10 @@ const HAUTEUR_ACCROUPI = 28;
 const REG = window.REGLAGES || {};
 const regNombre = (x, defaut, min = 0) => (typeof x === "number" && isFinite(x) && x >= min ? x : defaut);
 const VIES_MAX = Math.round(regNombre((REG.joueurs || {}).vies, 3, 1));
+const RP = REG.points || {};
+const POINTS_DRONE = Math.round(regNombre(RP.droneRouge, 1));
+const POINTS_DRONE_VIOLET = Math.round(regNombre(RP.droneViolet, 1));
+const POINTS_BOSS = Math.round(regNombre(RP.toucherBoss, 1));
 const INVINCIBLE_MS = 2000;     // après avoir été touché
 // Un tir toutes les 2 s ; 1,5 s après une potion, 1 s après deux (jusqu'à la fin de la partie)
 const CADENCES_TIR_MS = [2000, 1500, 1000];
@@ -1275,7 +1279,7 @@ function lancerJeu(nom, tete) {
       if (cible !== null) {
         const k = boss.k;
         if (b.local && cible >= 0 && !monde.morts.has(k) && viesTete(k, cible) > 0) {
-          moi.score += 1;
+          moi.score += POINTS_BOSS;
           exploser({ x: b.px, y: b.y }, 5, 0.6);
           net.send({ t: "boss", id: moi.id, s: monde.graine, k, i: cible, quand: Math.round(T) });
           blesserBoss(k, cible, T, true);
@@ -1290,7 +1294,7 @@ function lancerJeu(nom, tete) {
             const p = posDrone(d, T);
             if ((p.x - b.px) ** 2 + (p.y - b.y) ** 2 < (RAYON_DRONE + 4) ** 2) {
               monde.detruits.set(d.id, T);
-              moi.score += 1;
+              moi.score += d.tireur ? POINTS_DRONE_VIOLET : POINTS_DRONE;
               exploser(p);
               net.send({ t: "drone", id: moi.id, s: monde.graine, drone: d.id, quand: Math.round(T) });
               return false;
