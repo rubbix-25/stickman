@@ -192,6 +192,34 @@ async function chargerSilhouette(fichier) {
     if (bandes.length) silhouette = bandes;
   } catch (e) {}
 }
+// Même contour pour les photos des boss (pour que tout le visage reçoive les tirs, front et
+// cheveux compris) : calculé une fois par photo, en arrière-plan ; null tant qu'il n'est pas prêt.
+const silhouettes = new Map();
+function silhouetteImage(fichier) {
+  if (!fichier) return null;
+  if (silhouettes.has(fichier)) return silhouettes.get(fichier);
+  silhouettes.set(fichier, null);
+  const infos = tetesDispo.get(fichier) || photosBoss.get(fichier);
+  if (!infos) return null;
+  (async () => {
+    try {
+      const r = await fetch(BASE_TETES + encodeURIComponent(fichier) + "?v=" + encodeURIComponent(infos.v));
+      if (!r.ok) return;
+      const img = await createImageBitmap(await r.blob()), n = 96, h = 4;   // bandes de 4 px sur 96
+      const c = document.createElement("canvas"); c.width = c.height = n;
+      const x = c.getContext("2d"); x.drawImage(img, 0, 0, n, n);
+      const px = x.getImageData(0, 0, n, n).data, bandes = [];
+      for (let y0 = 0; y0 < n; y0 += h) {
+        let g = -1, d = -1;
+        for (let yy = y0; yy < y0 + h; yy++)
+          for (let i = 0; i < n; i++) if (px[(yy * n + i) * 4 + 3] > 128) { if (g < 0 || i < g) g = i; if (i + 1 > d) d = i + 1; }
+        if (g >= 0) bandes.push({ haut: y0 / n, bas: (y0 + h) / n, gauche: g / n, droite: d / n });
+      }
+      silhouettes.set(fichier, bandes);
+    } catch (e) {}
+  })();
+  return null;
+}
 // Taille et centre d'une photo de tête, en rayons de tête : toutes les photos sont mises à la
 // même échelle de VISAGE (largeur d'une joue à l'autre) et centrées sur le visage.
 function cadrageTete(fichier) {

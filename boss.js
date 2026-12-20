@@ -373,8 +373,16 @@ function coupsBoss(b, j) {
 }
 // Un tir de joueur en (x, y) touche-t-il le boss ? Renvoie le numéro de la tête touchée,
 // -1 pour le corps du dragon (il arrête les tirs sans rien perdre), ou null.
+// Une balle touche une tête si elle est dans l'ovale du visage OU sur la partie visible de
+// la photo (front, cheveux, chapeau...) : voir silhouetteImage dans game.js
+function surLaPhoto(o, x, y) {
+  const bandes = typeof silhouetteImage === "function" ? silhouetteImage(o.fichier) : null;
+  if (!bandes) return false;
+  const u = (x - o.x0) / o.S, w = (o.yHaut - y) / o.S;
+  return bandes.some(b => w >= b.haut && w < b.bas && u >= b.gauche && u <= b.droite);
+}
 function toucheBoss(b, x, y) {
-  const g = b.tetes.find(o => o.touchable && dansOvale(o, x, y));
+  const g = b.tetes.find(o => o.touchable && (dansOvale(o, x, y) || surLaPhoto(o, x, y)));
   if (g) return g.i || 0;
   return b.corps && b.corps.touchable && dansOvale(b.corps, x, y) ? -1 : null;
 }
