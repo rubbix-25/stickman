@@ -33,9 +33,6 @@ const numeroTroncon = x => Math.floor((x - ORIGINE_TRONCONS) / TRONCON);
 
 const VITESSE = 280;            // marche
 const VITESSE_ACCROUPI = 120;   // plus lent quand on est accroupi
-const IMPULSION_SAUT = 900;     // saut (hauteur max ≈ 900² / (2 × 1700) ≈ 238 ;
-                                // les plateformes sont espacées de 90 en hauteur)
-const GRAVITE = 1700;
 const SAUT_LACHE = 3;           // touche de saut lâchée pendant la montée : gravité x3 (petit saut ;
                                 // un appui très bref monte d'environ 80, un appui long de 238)
 const HAUTEUR_DEBOUT = 80;      // taille du corps pour les collisions (la tête est à part)
@@ -44,6 +41,12 @@ const HAUTEUR_ACCROUPI = 28;
 // Valeurs réglables dans reglages.js (avec, ici, celles à prendre si elles manquent)
 const REG = window.REGLAGES || {};
 const regNombre = (x, defaut, min = 0) => (typeof x === "number" && isFinite(x) && x >= min ? x : defaut);
+// Gravité (reglages.js : joueurs.gravite) : plus forte = chutes plus rapides. La hauteur max
+// du saut reste la même (238 : les plateformes sont espacées de 90, et les têtes du haut des
+// boss restent hors d'atteinte depuis le sol) : l'élan du saut s'adapte.
+const HAUTEUR_SAUT = 238;
+const GRAVITE = regNombre((REG.joueurs || {}).gravite, 2200, 500);
+const IMPULSION_SAUT = Math.sqrt(2 * GRAVITE * HAUTEUR_SAUT);
 const VIES_MAX = Math.round(regNombre((REG.joueurs || {}).vies, 3, 1));
 const RP = REG.points || {};
 const POINTS_DRONE = Math.round(regNombre(RP.droneRouge, 1));
