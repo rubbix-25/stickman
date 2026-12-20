@@ -68,6 +68,7 @@ const INVERSION_MS = 15000;     // flèches inversées pour les joueurs touchés
 const RAYON_DRONE = 18;         // pour mes tirs
 // Ce qui blesse dans un drone, d'après son dessin : les hélices, puis le corps et les pattes
 const ZONES_DRONE = [{ x0: -31, x1: 31, y0: -2, y1: 8 }, { x0: -10, x1: 10, y0: -9, y1: 6 }];
+const DRONE_DEMI_L = 28;        // un drone est touchable dès qu'on en voit plus que le bout d'une hélice
 const RAYON_TETE = 24;          // la photo est mise à l'échelle d'après ce rayon
 const VITESSE_BALLE_DRONE = 220;       // balles des drones violets (lentes : on peut les esquiver)
 const CADENCE_DRONE_S = regNombre((REG.drones || {}).tirS, 1.5, 0.1);   // un tir de drone violet toutes les X s
@@ -1451,10 +1452,13 @@ function lancerJeu(nom, tete) {
       }
       if (b.local) {
         // Ce sont mes balles : c'est moi qui décide si elles touchent un drone
+        // (un drone entièrement hors de l'écran ne peut pas être touché)
+        const cam = cameraA(T);
         for (const t of tronconsEntre(b.px - 100, b.px + 100)) {
           for (const d of t.drones) {
             if (monde.detruits.has(d.id)) continue;
             const p = posDrone(d, T);
+            if (p.x - DRONE_DEMI_L > cam + VUE_L || p.x + DRONE_DEMI_L < cam) continue;
             if ((p.x - b.px) ** 2 + (p.y - b.y) ** 2 < (RAYON_DRONE + 4) ** 2) {
               monde.detruits.set(d.id, T);
               moi.score += d.tireur ? POINTS_DRONE_VIOLET : POINTS_DRONE;
