@@ -6,10 +6,14 @@
 // profitent, il faut remettre le jeu en ligne. Tous les joueurs d'une partie
 // doivent avoir les mêmes réglages (sinon ils ne verraient pas le même monde).
 //
-// Repère : l'écran défile d'un « tronçon » de monde toutes les 20 secondes.
+// Repère : le monde est fait de « tronçons » ; l'écran en fait défiler un toutes les
+// tronconS secondes (voir juste en dessous).
 // ====================================================================
 
 window.REGLAGES = {
+  tronconS: 12,          // durée d'un tronçon : drones, cœurs, potions et trous sont tirés au
+                         // sort pour chaque tronçon (plus court = plus souvent)
+
   boss: {
     actifs: true,        // false : aucun boss
     ordre: "ABC",        // ordre des types, répété en boucle. A : tête géante à lasers,
@@ -30,25 +34,25 @@ window.REGLAGES = {
     actifs: true,        // false : aucun drone (ni rouge, ni violet)
     tirS: 1.5,           // un tir de drone violet toutes les X secondes
 
-    // Pour chaque type : nombre de drones par tronçon (20 s de jeu), tiré au hasard entre
+    // Pour chaque type : nombre de drones par tronçon, tiré au hasard entre
     // min et max, à partir de apresS secondes de jeu (0 : dès le début)
     rouges: {
       actifs: true,      // false : aucun drone rouge
       apresS: 0,
-      min: 1,
-      max: 3,
+      min: 3,
+      max: 6,
     },
     violets: {           // ceux qui tirent
       actifs: true,      // false : aucun drone violet
-      apresS: 25,
-      min: 0,
-      max: 1,
+      apresS: 20,
+      min: 1,
+      max: 2,
     },
   },
 
   coeurs: {
     apresS: 46,          // pas de cœur avant X secondes de jeu
-    chancePct: 18,       // ensuite, chance qu'un tronçon (20 s de jeu) contienne un cœur
+    chancePct: 18,       // ensuite, chance qu'un tronçon contienne un cœur
   },
 
   potions: {

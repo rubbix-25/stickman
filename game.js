@@ -22,7 +22,8 @@ const VUE_H = 600;
 const SOL_MARGE = 50;           // hauteur sous le sol, en bas de l'écran
 const BORD = 15;                // on ne peut pas sortir de l'écran (marge)
 const DEFILEMENT = 30;          // vitesse de l'écran vers la droite (unités / s)
-const TRONCON = 600;            // le monde est généré par tronçons de cette largeur
+// le monde est généré par tronçons : l'écran en fait défiler un toutes les X s (reglages.js : tronconS)
+const TRONCON = Math.round(Math.max(5, (typeof (window.REGLAGES || {}).tronconS === "number" ? window.REGLAGES.tronconS : 20)) * DEFILEMENT);
 
 const VITESSE = 280;            // marche
 const VITESSE_ACCROUPI = 120;   // plus lent quand on est accroupi
@@ -381,11 +382,11 @@ function genererTroncon(i) {
   const debut = i * TRONCON;
   const r = aleatoire(hachage(monde.graine, i, 7));
 
-  // Plateformes : 7 à 9 essais par tronçon, sur 5 hauteurs ; on écarte celles qui
+  // Plateformes : 7 à 9 essais pour 600 de large (moins si le tronçon est plus court), sur 5 hauteurs ; on écarte celles qui
   // seraient trop près d'une autre (deux niveaux voisins ne se superposent pas)
   const plateformes = [];
   const niveaux = [100, 180, 260, 340, 420];
-  const nb = 7 + Math.floor(r() * 3);
+  const nb = Math.max(2, Math.round((7 + Math.floor(r() * 3)) * TRONCON / 600));
   for (let k = 0; k < nb; k++) {
     const w = 90 + r() * 100;
     const x = debut + 20 + r() * (TRONCON - w - 40);
