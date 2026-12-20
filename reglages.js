@@ -86,7 +86,7 @@ window.REGLAGES = {
   },
 
   musique: {
-    volume: 0.5,         // musique de fond (audio/musique.mp3) : 0 = coupée, 1 = plein volume
+    volume: 0.4,         // musique de fond (audio/musique.mp3) : 0 = coupée, 1 = plein volume
   },
 
   joueurs: {
