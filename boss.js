@@ -319,7 +319,9 @@ function etatC(b, qui, infos) {
   for (let i = 0; i < 3; i++) {
     const pos = teteC(i, b.t, b.cam);
     // tête tuée : elle disparaît, son cou se rétracte, et elle ne tire plus
-    const mort = monde.tetesMortes.get(cleVie(b.k, i)), tMort = mort === undefined ? Infinity : (mort - infos.debut) / 1000;
+    // (la tête meurt au plus tard avec le boss)
+    const fin = monde.morts.get(b.k), mort = Math.min(monde.tetesMortes.get(cleVie(b.k, i)) ?? Infinity, fin ?? Infinity);
+    const tMort = mort === Infinity ? Infinity : (mort - infos.debut) / 1000;
     const vivante = b.t < tMort;
     b.cous.push({ x: pos.x, y: pos.y, reste: vivante ? 1 : Math.max(0, 1 - (b.t - tMort) / 0.7) });
     // u : temps depuis le dernier tir de cette tête ; elle ouvre la bouche juste avant
@@ -343,6 +345,23 @@ function etatC(b, qui, infos) {
       const boule = { cle: "feu" + b.k + ":" + i + ":" + m, x: o.x - 30 + Math.cos(a) * C_BOULE_VITESSE * age, y: o.y - 35 + Math.sin(a) * C_BOULE_VITESSE * age, a, age };
       if (boule.y > C_BOULE_RAYON * 0.4 && boule.y < VUE_H + 20 && boule.x > b.cam - 40) b.boules.push(boule);
     }
+  }
+}
+
+// Boules de feu d'un dragon qu'on vient de tuer : celles déjà lancées finissent leur
+// course (elles blessent toujours). null s'il n'y en a pas.
+function restesDragon(T) {
+  if (monde.phase !== "jeu" || !(BOSS_ACTIFS || bossForce())) return null;
+  let debut = BOSS_PREMIER_S * 1000;
+  for (let k = 0; ; k++) {
+    const fin = monde.morts.get(k);
+    if (fin === undefined || T < debut || T < fin) return null;
+    if (T - fin < C_BOULE_DUREE_S * 1000 && planBoss(k).type === "C") {
+      const b = { k, t: (T - debut) / 1000, T, cam: cameraA(T), type: "C", tetes: [], cous: [], ondes: [], boules: [], laser: null, corps: null };
+      etatC(b, planBoss(k).qui, { debut, cam: b.cam });
+      return b.boules.length ? { ...b, tetes: [], cous: [], corps: null, restes: true } : null;
+    }
+    debut = fin + BOSS_DELAI_S * 1000;
   }
 }
 
@@ -390,12 +409,12 @@ function toucheBoss(b, x, y) {
 // ---------- Dessin ----------
 // v = { ctx, e, sx, sy, maintenant } : e = pixels par unité, sx / sy = monde -> écran
 function dessinerBoss(b, v, arretees) {
-  if (b.type === "C") dessinerDragon(b, v);
+  if (b.type === "C" && b.corps) dessinerDragon(b, v);
   for (const o of b.ondes) dessinerOnde(v, o, "255, 40, 40", o.reste);
   for (const g of b.tetes) dessinerTeteBoss(g, v);
   if (b.laser) dessinerAttaqueA(b, v);
   for (const f of b.boules) if (!arretees.has(f.cle)) dessinerFeu(v, f);
-  dessinerVieBoss(b, v);
+  if (!b.restes) dessinerVieBoss(b, v);
 }
 
 function dessinerTeteBoss(g, v) {
@@ -883,9 +902,17 @@ function parler(p) {
   voixLibreA = audio.currentTime + buf.duration + VOIX_SILENCE_S;
 }
 // Chaque attaque a son bruit, joué une seule fois (dejaJoues : clés déjà entendues)
+let laserQuiSonne = null;   // { cle, son } : le laser qu'on entend (coupé si le boss meurt)
 function sonsBoss(b, violettes, dejaJoues) {
   const jouer = (cle, f) => { if (!dejaJoues.has(cle)) { dejaJoues.add(cle); f(); } };
-  if (b && b.laser && b.laser.actif) jouer(b.laser.cle, () => sonLaser(Math.max(0.5, A_ALERTE_S + A_LASER_S - b.laser.t)));
+  // le laser qu'on entend n'est plus là (boss tué pendant son tir) : on le coupe
+  if (laserQuiSonne && !(b && b.laser && b.laser.actif && b.laser.cle === laserQuiSonne.cle)) {
+    if (laserQuiSonne.son) laserQuiSonne.son.couper();
+    laserQuiSonne = null;
+  }
+  if (b && b.laser && b.laser.actif) jouer(b.laser.cle, () => {
+    laserQuiSonne = { cle: b.laser.cle, son: sonLaser(Math.max(0.5, A_ALERTE_S + A_LASER_S - b.laser.t)) };
+  });
   if (b) for (const o of b.ondes) jouer(o.cle, () => glissando("sine", 520, 90, 0.7, 0.16));
   if (b) for (const f of b.boules) if (f.age < 0.5) jouer(f.cle, () => glissando("sawtooth", 190, 45, 0.45, 0.07));
   if (b) for (const g of b.tetes) if (g.voix) jouer(g.voix.cle, () => parler(g.voix.p));

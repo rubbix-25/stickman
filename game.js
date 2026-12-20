@@ -75,7 +75,7 @@ const CHUTE_MORTELLE = -(50 + 110);    // éliminé une fois sorti par le bas de
 const LARGEUR_VISAGE = 1.9;            // largeur d'un visage (photo), en rayons de tête
 const ZONE_TETE_RX = 0.9, ZONE_TETE_RY = 1.0;   // ovale de la tête qui prend les coups (en rayons), le même pour tous
 
-const DUREE_CLASSEMENT_MS = 10000;     // classement affiché avant le retour en salle d'attente
+const DUREE_CLASSEMENT_MS = 15000;     // classement (et récap) affiché avant le retour en salle d'attente
 const COMPTE_A_REBOURS_MS = 3000;      // tout le monde prêt -> la partie démarre 3 s après (Échap annule)
 
 // Réseau : on envoie tout de suite chaque changement (départ, arrêt, saut...),
@@ -573,9 +573,36 @@ function glissando(type, f0, f1, duree, volume) {
   o.connect(g).connect(audio.destination); o.start(t); o.stop(t + duree);
 }
 
-// Gros son de laser (5 s) : grondement grave qui vibre + souffle
-function sonLaser(duree) {
+// Explosion : bruit qui s'éteint, filtré de plus en plus grave (drone, boss)
+function sonExplosion(volume = 1, duree = 0.35) {
   if (!audio) return;
+  const t = audio.currentTime, tampon = audio.createBuffer(1, Math.ceil(audio.sampleRate * duree), audio.sampleRate);
+  const d = tampon.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
+  const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+  src.buffer = tampon; f.type = "lowpass";
+  f.frequency.setValueAtTime(2600, t); f.frequency.exponentialRampToValueAtTime(180, t + duree);
+  g.gain.value = 0.22 * volume;
+  src.connect(f).connect(g).connect(audio.destination); src.start(t);
+}
+// Petites notes qui se suivent (cœur ramassé : ça monte)
+function arpege(notes, pas, type = "triangle", volume = 0.1) {
+  if (!audio) return;
+  notes.forEach((f, n) => {
+    const t = audio.currentTime + n * pas, o = audio.createOscillator(), g = audio.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(volume, t); g.gain.exponentialRampToValueAtTime(0.0001, t + pas * 1.8);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + pas * 1.9);
+  });
+}
+const sonCoeur = () => arpege([523, 659, 784, 1047], 0.07);
+const sonAie = () => { glissando("square", 330, 110, 0.22, 0.07); glissando("sine", 160, 60, 0.3, 0.14); };
+const sonToucheBoss = () => glissando("triangle", 700, 350, 0.08, 0.07);
+
+// Gros son de laser (5 s) : grondement grave qui vibre + souffle. Renvoie de quoi le
+// couper avant la fin (boss tué pendant son tir).
+function sonLaser(duree) {
+  if (!audio) return null;
   const t = audio.currentTime;
   const sortie = audio.createGain();
   sortie.gain.setValueAtTime(0.0001, t);
@@ -602,6 +629,14 @@ function sonLaser(duree) {
   bruit.buffer = tampon; filtre.type = "bandpass"; filtre.frequency.value = 900; gb.gain.value = 0.35;
   bruit.connect(filtre).connect(gb).connect(sortie);
   bruit.start(t);
+  return {
+    couper() {
+      const m = audio.currentTime;
+      sortie.gain.cancelScheduledValues(m);
+      sortie.gain.setValueAtTime(Math.max(0.0001, sortie.gain.value), m);
+      sortie.gain.exponentialRampToValueAtTime(0.0001, m + 0.12);
+    },
+  };
 }
 
 // ---------- Jeu ----------
@@ -633,7 +668,9 @@ function lancerJeu(nom, tete) {
     prochainSort: 0, inverseJusqua: 0,
     potions: 0,           // potions bues dans cette partie (0 à POTIONS_MAX)
     pret: false,          // salle d'attente : prêt à lancer la partie
-    spectateur: false,    // arrivé pendant une partie : on regarde seulement
+    spectateur: false,    // arrivé pendant une partie : on regarde, puis on entre à la mort du prochain boss
+    stats: null,          // pour le récap de fin : drones abattus, tirs sur les boss, quand je suis tombé
+    entreA: -1e9,         // quand je suis entré en cours de partie (pour le message « À toi de jouer »)
   };
   // Couleurs bien distinctes entre joueurs (teintes de 30 à 330 : jamais de rouge)
   const ECART_COULEURS = 28;
@@ -673,6 +710,7 @@ function lancerJeu(nom, tete) {
     accroupiVerrouille = false;
     moi.invincibleJusqua = monde.phase === "jeu" ? performance.now() + INVINCIBLE_MS : 0;
     moi.prochainTir = 0; moi.potions = 0;
+    moi.stats = { rouges: 0, violets: 0, boss: 0, tombeA: null };   // tombeA : temps de jeu
     moi.fan = null; moi.prochainSort = 0; moi.inverseJusqua = 0;
   }
   reinitialiserMoi(false);
@@ -729,6 +767,7 @@ function lancerJeu(nom, tete) {
       vies: moi.vies, score: moi.score, elim: moi.elimine,
       inv: maintenant < moi.invincibleJusqua, pot: moi.potions,
       pret: moi.pret, spect: moi.spectateur,
+      st: [moi.stats.rouges, moi.stats.violets, moi.stats.boss, moi.stats.tombeA === null ? -1 : Math.round(moi.stats.tombeA)],
       s: monde.graine, n: monde.partie, T: Math.round(h + monde.decalage),
       ph: monde.phase, o: monde.origine,
     };
@@ -813,7 +852,7 @@ function lancerJeu(nom, tete) {
         const quand = typeof m.quand === "number" ? m.quand : tMonde();
         monde.detruits.set(id, quand);
         const d = trouverDrone(id);
-        if (d) exploser(posDrone(d, tMonde()));
+        if (d) { exploser(posDrone(d, tMonde())); sonExplosion(0.6); }
       }
       // la balle de ce joueur a touché : on l'enlève
       const k = balles.findIndex(b => b.proprio === m.id);
@@ -863,6 +902,9 @@ function lancerJeu(nom, tete) {
     j.graine = m.s;
     j.pret = !!m.pret;
     j.spectateur = !!m.spect;
+    const st = Array.isArray(m.st) ? m.st.map(Number) : [];
+    j.stats = { rouges: Math.max(0, st[0] | 0), violets: Math.max(0, st[1] | 0), boss: Math.max(0, st[2] | 0),
+                tombeA: Number.isFinite(st[3]) && st[3] >= 0 ? st[3] : null };
     j.vu = recu;
 
     // Écart d'horloge (on garde le plus petit vu) et irrégularité du réseau
@@ -1025,7 +1067,7 @@ function lancerJeu(nom, tete) {
     if (viesTete(k, i) === 0 && planBoss(k).type === "C" && !monde.tetesMortes.has(c)) {
       const b = etatBoss(quand), g = b && b.k === k && b.tetes.find(o => o.i === i);
       monde.tetesMortes.set(c, quand);
-      if (g) exploserTete(g);
+      if (g) { exploserTete(g); sonExplosion(1.4, 0.8); }
     }
     if (bossBattu(k)) bossVaincu(k, quand, parMoi);
   }
@@ -1036,7 +1078,14 @@ function lancerJeu(nom, tete) {
     const b = etatBoss(quand);
     monde.morts.set(k, quand);
     if (b && b.k === k) [...b.tetes, ...(b.corps ? [b.corps] : [])].forEach(exploserTete);
+    sonExplosion(2.2, 1.4); arpege([392, 523, 659, 784, 1047], 0.11, "square", 0.05);
     if (parMoi) net.send({ t: "bossMort", id: moi.id, s: monde.graine, k, quand: Math.round(quand) });
+    // arrivé pendant la partie : on entre maintenant, avec toutes ses vies
+    if (moi.spectateur && monde.phase === "jeu") {
+      reinitialiserMoi(false);
+      moi.entreA = performance.now();
+      envoyer();
+    }
   }
 
   // --- Taille du canvas (net sur les écrans haute densité) ---
@@ -1109,6 +1158,7 @@ function lancerJeu(nom, tete) {
   function perdreVie(maintenant) {
     if (maintenant < moi.invincibleJusqua || moi.elimine) return false;
     moi.vies -= 1;
+    sonAie();
     moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
     if (moi.vies <= 0) { moi.vies = 0; moi.elimine = true; }
     return true;
@@ -1149,6 +1199,9 @@ function lancerJeu(nom, tete) {
   }
   const rayonSort = (o, T) => SORT_RAYON * Math.max(0, Math.min(1, (T - o.quand) / 1000 / SORT_ONDE_S));
 
+  // En local seulement : accès pour les tests (.claude/test.js)
+  if (EN_LOCAL) window.__debug = { moi, monde, autres, coupsRecus, tirsEncaisses, blesserBoss, get classement() { return classement; } };
+
   // --- Boucle ---
   let avant = performance.now();
 
@@ -1161,6 +1214,8 @@ function lancerJeu(nom, tete) {
     const infos = infosBoss(T);
     const cam = infos.cam;
     const boss = etatBoss(T, infos);
+    // dragon tout juste tué : ses boules de feu déjà lancées continuent (elles blessent toujours)
+    const menace = boss || restesDragon(T);
     violettes = ondesViolettes(T);
     sonsBoss(boss, violettes, sonsJoues);
 
@@ -1221,8 +1276,8 @@ function lancerJeu(nom, tete) {
         moi.inverseJusqua = maintenant + INVERSION_MS;
         accroupiVerrouille = false;
       }
-      if (boss) {
-        const coups = new Map(zones.flatMap(z => coupsBoss(boss, z)).map(c => [c.cle, c]));   // un coup = une seule fois
+      if (menace) {
+        const coups = new Map(zones.flatMap(z => coupsBoss(menace, z)).map(c => [c.cle, c]));   // un coup = une seule fois
         for (const c of coups.values()) {
           if (c.boule) { if (!tirsEncaisses.has(c.cle)) arreterTir(c.cle, maintenant); continue; }
           const deja = coupsRecus.get(c.cle) || 0;
@@ -1259,6 +1314,7 @@ function lancerJeu(nom, tete) {
           if (c && !monde.coeursPris.has(c.id) && toucheRond(zonesJoueur(), c.x, c.y, 16)) {
             monde.coeursPris.add(c.id);
             moi.vies += 1;
+            sonCoeur();
             net.send({ t: "coeur", id: moi.id, s: monde.graine, coeur: c.id });
           }
         }
@@ -1276,13 +1332,16 @@ function lancerJeu(nom, tete) {
         }
       }
     }
-    if (moi.elimine && !moi.spectateur && monde.phase === "jeu") bougerFantome(dt, cam, T, maintenant);
+    if (moi.elimine && !moi.spectateur && monde.phase === "jeu") {
+      if (moi.stats.tombeA === null) moi.stats.tombeA = T;   // pour le récap de fin
+      bougerFantome(dt, cam, T, maintenant);
+    }
     sorts = sorts.filter(o => maintenant - o.recu < 1000);
     moi.h = maintenant;
 
     // Départ, arrêt, saut, atterrissage, vie perdue... : on prévient tout de suite
     const intention = [moi.vx, moi.dir, moi.baisse, moi.sol, moi.vies, moi.elimine, moi.score, moi.pret, moi.potions,
-      maintenant < moi.inverseJusqua, moi.fan && [moi.fan.vx, moi.fan.vy, !!moi.fan.charge]].join("|");
+      maintenant < moi.inverseJusqua, moi.fan && [moi.fan.vx, moi.fan.vy, !!moi.fan.charge], moi.stats.tombeA !== null, moi.spectateur].join("|");
     if (intention !== derniereIntention) {
       derniereIntention = intention;
       envoyer();
@@ -1313,7 +1372,9 @@ function lancerJeu(nom, tete) {
         const k = boss.k;
         if (b.local && cible >= 0 && !monde.morts.has(k) && viesTete(k, cible) > 0) {
           moi.score += POINTS_BOSS;
+          moi.stats.boss += 1;
           exploser({ x: b.px, y: b.y }, 5, 0.6);
+          sonToucheBoss();
           net.send({ t: "boss", id: moi.id, s: monde.graine, k, i: cible, quand: Math.round(T) });
           blesserBoss(k, cible, T, true);
         }
@@ -1328,7 +1389,9 @@ function lancerJeu(nom, tete) {
             if ((p.x - b.px) ** 2 + (p.y - b.y) ** 2 < (RAYON_DRONE + 4) ** 2) {
               monde.detruits.set(d.id, T);
               moi.score += d.tireur ? POINTS_DRONE_VIOLET : POINTS_DRONE;
+              moi.stats[d.tireur ? "violets" : "rouges"] += 1;
               exploser(p);
+              sonExplosion(0.8);
               net.send({ t: "drone", id: moi.id, s: monde.graine, drone: d.id, quand: Math.round(T) });
               return false;
             }
@@ -1365,7 +1428,7 @@ function lancerJeu(nom, tete) {
       if (participants.every(j => j.elimine)) {
         if (monde.finDepuis === null) monde.finDepuis = maintenant;
         classement = participants
-          .map(j => ({ nom: j.nom, couleur: j.couleur, score: j.score, moi: j === moi }))
+          .map(j => ({ nom: j.nom, couleur: j.couleur, score: j.score, moi: j === moi, stats: j.stats || { rouges: 0, violets: 0, boss: 0, tombeA: null } }))
           .sort((a, b) => b.score - a.score);
         if (maintenant - monde.finDepuis > DUREE_CLASSEMENT_MS && idReference() === moi.id) {
           changerDeMonde(nouvelleGraine(), monde.partie + 1, 0, "attente", 0);
@@ -1374,7 +1437,7 @@ function lancerJeu(nom, tete) {
       } else { monde.finDepuis = null; classement = null; }
     }
 
-    dessiner(maintenant, T, cam, boss);
+    dessiner(maintenant, T, cam, menace);
     majBarreBoss(infos);
     majBoutonsTactiles(maintenant);
     requestAnimationFrame(boucle);
@@ -1563,7 +1626,10 @@ function lancerJeu(nom, tete) {
     } else if (classement) {
       dessinerClassement(maintenant, e, ox, oy);
     } else if (moi.spectateur) {
-      texte("Partie en cours : tu regardes. Tu joueras à la prochaine !", 150, 22);
+      texte(BOSS_ACTIFS || bossForce() ? "Partie en cours : tu regardes. Tu entres en jeu dès que le prochain boss est battu !"
+                                       : "Partie en cours : tu regardes. Tu joueras à la prochaine !", 150, 22);
+    } else if (maintenant - moi.entreA < 3000) {
+      texte("À toi de jouer ! Bienvenue dans la partie", 120, 26, 800, "#16a34a");
     } else if (moi.elimine) {
       const attente = Math.ceil((moi.prochainSort - maintenant) / 1000), bouton = enModeTactile() ? "Touche ✹" : "Espace";
       texte("Tu es un fantôme ! Vole avec les flèches", 120, 20);
@@ -1573,10 +1639,33 @@ function lancerJeu(nom, tete) {
     }
   }
 
+  // Titres du récap de fin (un par joueur au plus, seulement s'il a fait quelque chose)
+  function titresRecap() {
+    const l = classement, titres = [], pris = new Set();
+    const meilleur = (valeur, min = 1) => {
+      let m = null;
+      for (const c of l) if (valeur(c) >= min && (!m || valeur(c) > valeur(m))) m = c;
+      return m && l.filter(c => valeur(c) === valeur(m)).length === 1 ? m : null;   // pas d'égalité
+    };
+    const ajouter = (c, icone, titre, detail) => { if (c && !pris.has(c)) { pris.add(c); titres.push({ c, icone, titre, detail }); } };
+    const drones = c => c.stats.rouges + c.stats.violets, boss = c => c.stats.boss;
+    const fin = Math.max(...l.map(c => c.stats.tombeA ?? 0));
+    let d = meilleur(drones); ajouter(d, "🎯", "Chasseur de drones", d && drones(d) + " drone" + (drones(d) > 1 ? "s" : "") + " abattu" + (drones(d) > 1 ? "s" : ""));
+    d = meilleur(boss); ajouter(d, "👊", "Cauchemar des boss", d && boss(d) + " tir" + (boss(d) > 1 ? "s" : "") + " sur les boss");
+    if (l.length > 1) {
+      const tombe = c => c.stats.tombeA ?? fin;
+      d = meilleur(tombe, 0); ajouter(d, "🛡️", "Dernier debout", d && "tenu " + duree(tombe(d)));
+      d = meilleur(c => -tombe(c), -Infinity); ajouter(d, "💀", "Premier à tomber", d && "après " + duree(tombe(d)));
+    }
+    return titres;
+  }
+  const duree = ms => { const s = Math.round(ms / 1000); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0"); };
+
   function dessinerClassement(maintenant, e, ox, oy) {
-    const l = 440 * e, lignes = classement.length;
-    const h = (110 + lignes * 40) * e;
-    const x = ox + (VUE_L * e - l) / 2, y = oy + 90 * e;
+    const titres = titresRecap(), lignes = classement.length;
+    const bas = 100 + (lignes - 1) * 40 + 30;   // sous le dernier joueur
+    const l = 600 * e, h = (bas + (titres.length ? 14 + titres.length * 32 : 0) + 56) * e;
+    const x = ox + (VUE_L * e - l) / 2, y = oy + Math.max(20, (VUE_H - h / e) / 2 - 20) * e;
     ctx.fillStyle = "#ffffff";
     ctx.strokeStyle = "#1b1b1b";
     ctx.lineWidth = Math.max(2, 3 * e);
@@ -1590,10 +1679,16 @@ function lancerJeu(nom, tete) {
     ctx.fillStyle = "#1b1b1b";
     ctx.font = "800 " + Math.round(Math.max(18, 30 * e)) + "px system-ui, sans-serif";
     ctx.fillText("Classement", x + l / 2, y + 36 * e);
+    // résumé de la partie : durée et boss battus
+    const fin = Math.max(0, ...classement.map(c => c.stats.tombeA ?? 0)), battus = monde.morts.size;
+    ctx.font = "600 " + Math.round(Math.max(11, 15 * e)) + "px system-ui, sans-serif";
+    ctx.fillStyle = "#555";
+    ctx.fillText("Partie de " + duree(fin) + " · " + (battus ? battus + " boss battu" + (battus > 1 ? "s" : "") : "aucun boss battu"), x + l / 2, y + 64 * e);
 
     const medailles = ["🥇", "🥈", "🥉"];
+    const petit = "600 " + Math.round(Math.max(11, 15 * e)) + "px system-ui, sans-serif";
     classement.forEach((c, i) => {
-      const ly = y + (80 + i * 40) * e;
+      const ly = y + (100 + i * 40) * e;
       ctx.font = (c.moi ? "800 " : "600 ") + Math.round(Math.max(13, 21 * e)) + "px system-ui, sans-serif";
       ctx.textAlign = "left";
       ctx.fillStyle = "#1b1b1b";
@@ -1603,7 +1698,30 @@ function lancerJeu(nom, tete) {
       ctx.textAlign = "right";
       ctx.fillStyle = "#1b1b1b";
       ctx.fillText(c.score + " pt" + (c.score > 1 ? "s" : ""), x + l - 28 * e, ly);
+      // détail : drones (rouges + violets) et tirs sur les boss
+      ctx.font = petit; ctx.fillStyle = "#666";
+      ctx.fillText("🛸 " + (c.stats.rouges + c.stats.violets) + "   👊 " + c.stats.boss, x + l - 120 * e, ly);
     });
+
+    if (titres.length) {
+      let ty = y + bas * e;
+      ctx.strokeStyle = "#e5e1d8"; ctx.lineWidth = Math.max(1, 1.5 * e);
+      ctx.beginPath(); ctx.moveTo(x + 28 * e, ty); ctx.lineTo(x + l - 28 * e, ty); ctx.stroke();
+      ty += 30 * e;
+      for (const t of titres) {
+        ctx.textAlign = "left";
+        ctx.font = "700 " + Math.round(Math.max(12, 18 * e)) + "px system-ui, sans-serif";
+        ctx.fillStyle = "#1b1b1b";
+        ctx.fillText(t.icone + "  " + t.titre + " : ", x + 28 * e, ty);
+        const w = ctx.measureText(t.icone + "  " + t.titre + " : ").width;
+        ctx.fillStyle = t.c.couleur;
+        ctx.fillText(t.c.nom, x + 28 * e + w, ty);
+        const w2 = ctx.measureText(t.c.nom).width;
+        ctx.font = petit; ctx.fillStyle = "#666";
+        ctx.fillText("  (" + t.detail + ")", x + 28 * e + w + w2, ty);
+        ty += 32 * e;
+      }
+    }
 
     const reste = Math.max(1, Math.ceil((DUREE_CLASSEMENT_MS - (maintenant - monde.finDepuis)) / 1000));
     ctx.textAlign = "center";
