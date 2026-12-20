@@ -721,6 +721,9 @@ function lancerJeu(nom, tete) {
     try { localStorage.setItem("stickman-couleur", maCouleur); } catch (e) {}
   }
   let classement = null;  // figé quand tout le monde est éliminé
+  // Tous ceux qui ont joué dans cette partie (id -> dernier état vu), même s'ils sont partis
+  // depuis : ils restent dans le classement
+  const joueursDeLaPartie = new Map();
   const autres = new Map();
   let balles = [];      // { proprio, local, x, y, dir, h, couleur, recu }
   let eclats = [];      // petites étincelles quand un drone explose
@@ -769,6 +772,7 @@ function lancerJeu(nom, tete) {
     monde.finDepuis = null;
     monde.tousPretsDepuis = null;
     classement = null;
+    joueursDeLaPartie.clear();
     balles = []; eclats = []; sorts = [];
     tirsEncaisses.clear();
     reinitialiserMoi(!participant);
@@ -1487,11 +1491,20 @@ function lancerJeu(nom, tete) {
       // Partie : quand tous les participants sont éliminés -> classement,
       // puis retour en salle d'attente
       const participants = tous.filter(j => !j.spectateur);
+      // on retient chaque joueur de la partie (son dernier état), pour le classement
+      for (const j of participants) {
+        joueursDeLaPartie.set(j.id, { nom: j.nom, couleur: j.couleur, score: j.score, moi: j === moi, vuA: T,
+          stats: { ...(j.stats || { rouges: 0, violets: 0, boss: 0, tombeA: null }) } });
+      }
       if (participants.every(j => j.elimine)) {
         if (monde.finDepuis === null) monde.finDepuis = maintenant;
-        classement = participants
-          .map(j => ({ nom: j.nom, couleur: j.couleur, score: j.score, moi: j === moi, stats: j.stats || { rouges: 0, violets: 0, boss: 0, tombeA: null } }))
-          .sort((a, b) => b.score - a.score);
+        const presents = new Set(participants.map(j => j.id));
+        classement = [...joueursDeLaPartie].map(([id, c]) => {
+          const parti = !presents.has(id);
+          // parti en cours de route : il a « tenu » jusqu'à son départ
+          const stats = parti && c.stats.tombeA === null && !c.stats.tard ? { ...c.stats, tombeA: c.vuA } : c.stats;
+          return { ...c, stats, parti };
+        }).sort((a, b) => b.score - a.score);
         if (maintenant - monde.finDepuis > DUREE_CLASSEMENT_MS && idReference() === moi.id) {
           changerDeMonde(nouvelleGraine(), monde.partie + 1, 0, "attente", 0);
           envoyer();
@@ -1748,12 +1761,20 @@ function lancerJeu(nom, tete) {
     const petit = "600 " + Math.round(Math.max(11, 15 * e)) + "px system-ui, sans-serif";
     classement.forEach((c, i) => {
       const ly = y + (100 + i * 40) * e;
-      ctx.font = (c.moi ? "800 " : "600 ") + Math.round(Math.max(13, 21 * e)) + "px system-ui, sans-serif";
+      const policeNom = (c.moi ? "800 " : "600 ") + Math.round(Math.max(13, 21 * e)) + "px system-ui, sans-serif";
+      ctx.font = policeNom;
       ctx.textAlign = "left";
       ctx.fillStyle = "#1b1b1b";
       ctx.fillText((medailles[i] || (i + 1) + "."), x + 28 * e, ly);
       ctx.fillStyle = c.couleur;
       ctx.fillText(c.nom + (c.moi ? " (toi)" : ""), x + 72 * e, ly);
+      if (c.parti) {   // a quitté la partie avant la fin
+        const w = ctx.measureText(c.nom).width;
+        ctx.font = "italic 500 " + Math.round(Math.max(11, 14 * e)) + "px system-ui, sans-serif";
+        ctx.fillStyle = "#999";
+        ctx.fillText("(parti)", x + 72 * e + w + 8 * e, ly);
+        ctx.font = policeNom;
+      }
       ctx.textAlign = "right";
       ctx.fillStyle = "#1b1b1b";
       ctx.fillText(c.score + " pt" + (c.score > 1 ? "s" : ""), x + l - 28 * e, ly);
