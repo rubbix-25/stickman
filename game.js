@@ -67,7 +67,7 @@ const SORT_ONDE_S = 0.6;        // temps qu'elle met à atteindre sa taille
 const INVERSION_MS = 15000;     // flèches inversées pour les joueurs touchés
 // Un fantôme dont une seule onde touche au moins X joueurs ressuscite, avec min(X, 3) cœurs
 // (reglages.js : fantome.toucherPourRevivre ; 0 = jamais)
-const TOUCHER_POUR_REVIVRE = Math.round(regNombre((REG.fantome || {}).toucherPourRevivre, 2, 0));
+const TOUCHER_POUR_REVIVRE = Math.round(regNombre((REG.fantome || {}).toucherPourRevivre, 1, 0));
 const ATTENTE_VERDICT_MS = 1600; // après le départ de l'onde : le temps que les joueurs touchés le disent
 const RAYON_DRONE = 18;         // pour mes tirs
 // Ce qui blesse dans un drone, d'après son dessin : les hélices, puis le corps et les pattes
@@ -1791,7 +1791,8 @@ function lancerJeu(nom, tete) {
       const attente = Math.ceil((moi.prochainSort - maintenant) / 1000), bouton = enModeTactile() ? "Touche ✹" : "Espace";
       texte(moi.stats.tard ? "Partie en cours : tu arrives en fantôme ! Vole avec les flèches" : "Tu es un fantôme ! Vole avec les flèches", 120, 20);
       texte(moi.fan && moi.fan.charge ? "Le sort se prépare…" : attente > 0 ? "Prochain sort dans " + attente + " s" : bouton + " : lancer un sort", 148, 18, 600, "#2563eb");
-      if (TOUCHER_POUR_REVIVRE > 0) texte("Touche " + TOUCHER_POUR_REVIVRE + " joueurs d'un coup pour ressusciter !", 172, 16, 600, "#555");
+      if (TOUCHER_POUR_REVIVRE === 1) texte("Touche un joueur avec ton sort pour ressusciter !", 172, 16, 600, "#555");
+      else if (TOUCHER_POUR_REVIVRE > 1) texte("Touche " + TOUCHER_POUR_REVIVRE + " joueurs d'un coup pour ressusciter !", 172, 16, 600, "#555");
     } else if (resurrection && maintenant - resurrection.quand < 3000) {
       texte("Résurrection ! Tu reviens avec " + resurrection.vies + " ♥", 120, 26, 800, "#16a34a");
     } else if (maintenant < moi.inverseJusqua) {

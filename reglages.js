@@ -93,7 +93,7 @@ window.REGLAGES = {
   },
 
   fantome: {
-    toucherPourRevivre: 2, // un fantôme dont UNE onde bleue touche au moins X joueurs ressuscite,
+    toucherPourRevivre: 1, // un fantôme dont UNE onde bleue touche au moins X joueurs ressuscite,
                            // avec min(X, 3) cœurs (0 = jamais de résurrection)
   },
 
