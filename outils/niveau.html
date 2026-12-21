@@ -27,7 +27,7 @@
   <label>Zoom <select id="zoom"><option value="0.2">petit</option><option value="0.3" selected>moyen</option><option value="0.45">grand</option></select></label>
   <label>Tirage <input id="graine" type="number" value="1"></label>
   <button id="autre">Autre tirage</button>
-  <label title="Les drones des tronçons qui arrivent après la mort du 3e boss (réglages apres3Boss)"><input id="dur" type="checkbox"> Après le 3e boss</label>
+  <label title="Drones des tronçons qui arrivent après la mort du 3e ou du 6e boss (réglages apres3Boss, apres6Boss)">Drones <select id="dur"><option value="0">du début</option><option value="3">après le 3e boss</option><option value="6">après le 6e boss</option></select></label>
   <span id="etat">Chargement du jeu…</span>
 </header>
 <main>
@@ -155,8 +155,13 @@
   }
 
   for (const id of ["duree", "zoom", "graine", "dur"]) document.getElementById(id).addEventListener("input", dessiner);
-  // drones d'un tronçon : tirage normal, ou celui d'après le 3e boss si la case est cochée
-  function dr(t) { return document.getElementById("dur").checked && t.dronesDur ? t.dronesDur : t.dronesNormaux || t.drones; }
+  // drones d'un tronçon : tirage normal, ou celui d'après le 3e / 6e boss selon le choix
+  function dr(t) {
+    const v = document.getElementById("dur").value;
+    if (v === "6" && t.dronesDur6) return t.dronesDur6;
+    if (v !== "0" && t.dronesDur) return t.dronesDur;
+    return t.dronesNormaux || t.drones;
+  }
   document.getElementById("autre").onclick = () => { const g = document.getElementById("graine"); g.value = +g.value + 1; dessiner(); };
   chargerJeu();
 </script>

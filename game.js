@@ -65,6 +65,10 @@ const SORT_CHARGE_MS = 3000;    // ... qui part 3 s après l'appui
 const SORT_RAYON = 125;         // l'onde bleue fait 1/4 de l'écran de large
 const SORT_ONDE_S = 0.6;        // temps qu'elle met à atteindre sa taille
 const INVERSION_MS = 15000;     // flèches inversées pour les joueurs touchés
+// Un fantôme dont une seule onde touche au moins X joueurs ressuscite, avec min(X, 3) cœurs
+// (reglages.js : fantome.toucherPourRevivre ; 0 = jamais)
+const TOUCHER_POUR_REVIVRE = Math.round(regNombre((REG.fantome || {}).toucherPourRevivre, 2, 0));
+const ATTENTE_VERDICT_MS = 1600; // après le départ de l'onde : le temps que les joueurs touchés le disent
 const RAYON_DRONE = 18;         // pour mes tirs
 // Ce qui blesse dans un drone, d'après son dessin : les hélices, puis le corps et les pattes
 const ZONES_DRONE = [{ x0: -31, x1: 31, y0: -2, y1: 8 }, { x0: -10, x1: 10, y0: -9, y1: 6 }];
@@ -391,12 +395,14 @@ function genererTroncon(i) {
   // Drones : à partir du tronçon voulu (apresS, voir reglages.js), entre min et max
   // par tronçon. Certains (violets) tirent vers la gauche.
   const drones = [];
-  // Deuxième tirage, à part, pour « après le 3e boss » (reglages.js : apres3Boss, avec
-  // d'autres min et max) : null s'il n'y a pas de tel réglage, ou pour les tronçons réglés à la main
-  let dronesDur = null;
+  // Tirages à part pour « après le 3e boss » et « après le 6e boss » (reglages.js : apres3Boss,
+  // apres6Boss, avec d'autres min et max) : null s'il n'y a pas de tel réglage, ou pour les
+  // tronçons réglés à la main. Sans apres6Boss, un type garde les min et max d'apres3Boss.
+  const PALIERS = [["apres3Boss", "d", 13], ["apres6Boss", "e", 17]];
+  const dronesDur = PALIERS.map(() => null);
   // (reglages.js : drones.rouges et drones.violets, chacun avec apresS, min, max)
   const RD = REG.drones || {};
-  const rd = aleatoire(hachage(monde.graine, i, 13));
+  const rds = PALIERS.map(([, , s]) => aleatoire(hachage(monde.graine, i, s)));
   const nouveauDrone = (liste, n, tireur, r) => liste.push({
     id: i + "-" + n,
     x: debut + 80 + r() * (TRONCON - 160),
@@ -421,14 +427,19 @@ function genererTroncon(i) {
       if (i < tronconApres(R.apresS, defauts[0])) continue;
       const dMin = Math.round(regNombre(R.min, defauts[1])), dMax = Math.max(dMin, Math.round(regNombre(R.max, defauts[2])));
       nd = dMin + Math.min(dMax - dMin, Math.floor(r() * (dMax - dMin + 1)));
-      // après le 3e boss : autres min et max (sinon, les mêmes)
-      const D = R.apres3Boss && typeof R.apres3Boss === "object" ? R.apres3Boss : null;
-      if (D || dronesDur) {
-        if (!dronesDur) dronesDur = drones.slice();   // (l'autre type, déjà tiré, sans réglage dur : inchangé)
-        const hMin = Math.round(regNombre(D ? D.min : R.min, dMin)), hMax = Math.max(hMin, Math.round(regNombre(D ? D.max : R.max, dMax)));
-        const nh = hMin + Math.min(hMax - hMin, Math.floor(rd() * (hMax - hMin + 1)));
-        for (let k = 0; k < nh; k++) nouveauDrone(dronesDur, "d" + dronesDur.length, tireur, rd);
-      }
+      // après le 3e (puis le 6e) boss : autres min et max (sinon, ceux d'avant)
+      let hMin = dMin, hMax = dMax, regle = false;
+      PALIERS.forEach(([cle, lettre], j) => {
+        const D = R[cle] && typeof R[cle] === "object" ? R[cle] : null;
+        if (D) {
+          regle = true;
+          hMin = Math.round(regNombre(D.min, hMin)); hMax = Math.max(hMin, Math.round(regNombre(D.max, hMax)));
+        }
+        if (!regle && !dronesDur[j]) return;
+        if (!dronesDur[j]) dronesDur[j] = drones.slice();   // (l'autre type, déjà tiré, sans réglage : inchangé)
+        const nh = hMin + Math.min(hMax - hMin, Math.floor(rds[j]() * (hMax - hMin + 1)));
+        for (let k = 0; k < nh; k++) nouveauDrone(dronesDur[j], lettre + dronesDur[j].length, tireur, rds[j]);
+      });
     }
     for (let k = 0; k < nd; k++) nouveauDrone(drones, drones.length, tireur, r);
   }
@@ -460,9 +471,13 @@ function genererTroncon(i) {
   // (on ne le sait qu'en cours de partie : ils sont tirés d'avance, puis montrés ou non)
   const forcee = potionForcee();
   return {
-    plateformes, trous, dronesNormaux: drones, dronesDur,
-    // après la mort du 3e boss, les tronçons qui arrivent prennent le tirage « dur »
-    get drones() { return !DRONES_ACTIFS ? [] : dronesDur && apres3Boss(i) ? dronesDur : drones; },
+    plateformes, trous, dronesNormaux: drones, dronesDur: dronesDur[0], dronesDur6: dronesDur[1],
+    // après la mort du 3e (puis du 6e) boss, les tronçons qui arrivent prennent l'autre tirage
+    get drones() {
+      if (!DRONES_ACTIFS) return [];
+      if (dronesDur[1] && apresBoss(i, 6)) return dronesDur[1];
+      return dronesDur[0] && apresBoss(i, 3) ? dronesDur[0] : drones;
+    },
     coeurPossible: coeur, potionPossible: potion,
     get coeur() { return bonusDispo(i) ? coeur : null; },
     get potion() { return forcee || bonusDispo(i) ? potion : null; },
@@ -509,9 +524,9 @@ function tirsDrone(d, T) {
   return balles;
 }
 
-// Le tronçon i arrive-t-il à l'écran après la mort du 3e boss ? (drones plus nombreux)
-function apres3Boss(i) {
-  const mort = monde.morts.get(2);
+// Le tronçon i arrive-t-il à l'écran après la mort du n-ième boss ? (drones plus nombreux)
+function apresBoss(i, n) {
+  const mort = monde.morts.get(n - 1);
   return mort !== undefined && i * TRONCON_S * 1000 >= mort;
 }
 
@@ -945,6 +960,13 @@ function lancerJeu(nom, tete) {
       return;
     }
 
+    if (m.t === "ensorcele") {
+      // un joueur dit qu'une onde l'a touché : si c'est la mienne, je compte les joueurs touchés
+      const o = mesOndes.get(String(m.sort));
+      if (o && m.s === monde.graine && typeof m.id === "string") o.touches.add(m.id);
+      return;
+    }
+
     if (m.t === "sort") {
       // le sort d'un fantôme vient de partir
       if (m.s === monde.graine && [m.x, m.y, m.quand].every(Number.isFinite)) lancerOnde({ cle: m.id + ":" + m.quand, x: m.x, y: m.y, quand: m.quand });
@@ -1281,12 +1303,39 @@ function lancerJeu(nom, tete) {
       const o = { x: Math.round(cam + g.x), y: Math.round(g.y), quand: Math.round(T) };
       lancerOnde({ cle: moi.id + ":" + o.quand, ...o });
       net.send({ t: "sort", id: moi.id, s: monde.graine, ...o });
+      mesOndes.set(moi.id + ":" + o.quand, { depart: maintenant, touches: new Set() });
     }
+  }
+  // Mes ondes en attente de verdict : cle -> { depart, touches (ids des joueurs touchés) }
+  const mesOndes = new Map();
+  let resurrection = null;   // { quand, vies } : pour le message à l'écran
+  function verdictOndes(maintenant, T) {
+    for (const [cle, o] of mesOndes) {
+      const n = o.touches.size;
+      // assez de joueurs touchés (ou déjà 3 : pas la peine d'attendre) -> on ressuscite
+      const fini = maintenant - o.depart >= ATTENTE_VERDICT_MS || n >= 3;
+      if (!fini) continue;
+      mesOndes.delete(cle);
+      if (TOUCHER_POUR_REVIVRE > 0 && n >= TOUCHER_POUR_REVIVRE && moi.elimine && moi.fan && monde.phase === "jeu" && !classement) {
+        revivre(Math.min(n, 3, VIES_MAX), maintenant, T);
+      }
+    }
+  }
+  function revivre(vies, maintenant, T) {
+    const cam = cameraA(T);
+    moi.x = cam + moi.fan.x; moi.y = Math.max(0, moi.fan.y - 60); moi.vx = 0; moi.vy = 0; moi.sol = false;
+    moi.fan = null; moi.elimine = false; moi.vies = vies;
+    moi.invincibleJusqua = maintenant + INVINCIBLE_MS;
+    moi.prochainTir = maintenant;
+    moi.stats.tombeA = null; moi.stats.tard = false;   // il rejoue : on comptera sa prochaine chute
+    mesOndes.clear();
+    resurrection = { quand: maintenant, vies };
+    glissando("triangle", 300, 1200, 0.6, 0.12); glissando("sine", 600, 1800, 0.8, 0.08);
   }
   const rayonSort = (o, T) => SORT_RAYON * Math.max(0, Math.min(1, (T - o.quand) / 1000 / SORT_ONDE_S));
 
   // En local seulement : accès pour les tests (.claude/test.js)
-  if (EN_LOCAL) window.__debug = { moi, monde, autres, coupsRecus, tirsEncaisses, blesserBoss, get classement() { return classement; } };
+  if (EN_LOCAL) window.__debug = { moi, monde, autres, coupsRecus, tirsEncaisses, blesserBoss, net, mesOndes, get classement() { return classement; } };
 
   // --- Boucle ---
   let avant = performance.now();
@@ -1372,6 +1421,7 @@ function lancerJeu(nom, tete) {
         if (o.touche || !toucheRond(zones, o.x, o.y, rayonSort(o, T))) continue;
         o.touche = true;
         moi.inverseJusqua = maintenant + INVERSION_MS;
+        net.send({ t: "ensorcele", id: moi.id, s: monde.graine, sort: o.cle });   // le fantôme compte ses touchés
         accroupiVerrouille = false;
       }
       if (menace) {
@@ -1434,6 +1484,7 @@ function lancerJeu(nom, tete) {
       if (moi.stats.tombeA === null && !moi.stats.tard) moi.stats.tombeA = T;   // pour le récap de fin
       bougerFantome(dt, cam, T, maintenant);
     }
+    if (mesOndes.size) verdictOndes(maintenant, T);
     sorts = sorts.filter(o => maintenant - o.recu < 1000);
     moi.h = maintenant;
 
@@ -1740,6 +1791,9 @@ function lancerJeu(nom, tete) {
       const attente = Math.ceil((moi.prochainSort - maintenant) / 1000), bouton = enModeTactile() ? "Touche ✹" : "Espace";
       texte(moi.stats.tard ? "Partie en cours : tu arrives en fantôme ! Vole avec les flèches" : "Tu es un fantôme ! Vole avec les flèches", 120, 20);
       texte(moi.fan && moi.fan.charge ? "Le sort se prépare…" : attente > 0 ? "Prochain sort dans " + attente + " s" : bouton + " : lancer un sort", 148, 18, 600, "#2563eb");
+      if (TOUCHER_POUR_REVIVRE > 0) texte("Touche " + TOUCHER_POUR_REVIVRE + " joueurs d'un coup pour ressusciter !", 172, 16, 600, "#555");
+    } else if (resurrection && maintenant - resurrection.quand < 3000) {
+      texte("Résurrection ! Tu reviens avec " + resurrection.vies + " ♥", 120, 26, 800, "#16a34a");
     } else if (maintenant < moi.inverseJusqua) {
       texte("Flèches inversées ! " + Math.ceil((moi.inverseJusqua - maintenant) / 1000) + " s", 120, 24, 800, "#2563eb");
     }
