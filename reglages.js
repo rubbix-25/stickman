@@ -95,6 +95,7 @@ window.REGLAGES = {
   fantome: {
     toucherPourRevivre: 1, // un fantôme dont UNE onde bleue touche au moins X joueurs ressuscite,
                            // avec min(X, 3) cœurs (0 = jamais de résurrection)
+    inversionS: 10,        // durée (s) des flèches inversées pour les joueurs touchés par l'onde
   },
 
   joueurs: {

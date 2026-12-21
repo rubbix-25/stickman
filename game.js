@@ -64,7 +64,7 @@ const SORT_RECHARGE_MS = 30000; // un sort toutes les 30 s...
 const SORT_CHARGE_MS = 3000;    // ... qui part 3 s après l'appui
 const SORT_RAYON = 125;         // l'onde bleue fait 1/4 de l'écran de large
 const SORT_ONDE_S = 0.6;        // temps qu'elle met à atteindre sa taille
-const INVERSION_MS = 15000;     // flèches inversées pour les joueurs touchés
+const INVERSION_MS = regNombre((REG.fantome || {}).inversionS, 15, 0) * 1000;   // flèches inversées pour les joueurs touchés (reglages.js)
 // Un fantôme dont une seule onde touche au moins X joueurs ressuscite, avec min(X, 3) cœurs
 // (reglages.js : fantome.toucherPourRevivre ; 0 = jamais)
 const TOUCHER_POUR_REVIVRE = Math.round(regNombre((REG.fantome || {}).toucherPourRevivre, 1, 0));
